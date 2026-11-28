@@ -403,6 +403,18 @@ def _score_release(r: dict, query: str) -> int:
         score += 25
     return score
 
+def _dedupe_results(items: list) -> list:
+    seen = set()
+    unique = []
+    for item in items:
+        key = (_normalize_title(item["title"]), item["year"], tuple(item["format"]))
+        if item["id"] in seen or key in seen:
+            continue
+        seen.add(item["id"])
+        seen.add(key)
+        unique.append(item)
+    return unique
+
 def _format_search_results(raw_results: list, query: str, sort_by_year: bool = False) -> list:
     if sort_by_year:
         def year_key(r):
@@ -411,7 +423,7 @@ def _format_search_results(raw_results: list, query: str, sort_by_year: bool = F
         ordered = sorted(raw_results, key=year_key)
     else:
         ordered = sorted(raw_results, key=lambda r: _score_release(r, query), reverse=True)
-    return [
+    items = [
         {
             "id": r.get("id"),
             "title": r.get("title", ""),
@@ -421,6 +433,7 @@ def _format_search_results(raw_results: list, query: str, sort_by_year: bool = F
         }
         for r in ordered
     ]
+    return _dedupe_results(items)
 
 @api.get("/discogs/search")
 def search_discogs(q: str = "", type: str = "release", page: int = 1):
@@ -458,7 +471,7 @@ def _format_label_releases(raw_releases: list, query: str) -> list:
             "is_master": "/masters/" in (r.get("resource_url") or ""),
         })
     items.sort(key=lambda x: (int(x["year"]) if x["year"].isdigit() else 9999, -_score_release(x, query)))
-    return items
+    return _dedupe_results(items)
 
 @api.get("/discogs/series/{release_id}")
 def search_discogs_series(release_id: int, page: int = 1):
