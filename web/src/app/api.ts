@@ -152,8 +152,11 @@ export class Api {
     openUrl(url: string) {
         return this.http.post(`${this.base}/open-url`, { url });
     }
-    openPicker(origin: string) {
-        return this.http.post(`${this.base}/picker/open`, { origin });
+    openPicker(origin: string, mode?: 'folder') {
+        return this.http.post(`${this.base}/picker/open`, mode ? { origin, mode } : { origin });
+    }
+    clearDriveFolder() {
+        return this.http.delete(`${this.base}/settings/drive-folder`);
     }
     googleLogin(){ 
         return this.http.post(`${this.base}/auth/google`, {}); 

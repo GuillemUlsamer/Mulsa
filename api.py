@@ -194,8 +194,19 @@ def google_picker():
 # El selector de Google se abre en el navegador del sistema (ver web/public/picker.html).
 @api.post("/picker/open")
 def picker_open(body: dict):
-    webbrowser.open(body["origin"] + "/picker.html")
+    suffix = "?mode=folder" if body.get("mode") == "folder" else ""
+    webbrowser.open(body["origin"] + "/picker.html" + suffix)
     return {"status": "opened"}
+
+@api.delete("/settings/drive-folder")
+def clear_drive_folder():
+    if bootstrap.CONFIG_FILE.exists():
+        config = bootstrap.load_config()
+        config.pop("drive_folder_id", None)
+        config.pop("drive_folder_name", None)
+        with open(bootstrap.CONFIG_FILE, "w", encoding="utf-8") as f:
+            json.dump(config, f, indent=2)
+    return {"status": "ok"}
 
 # Un enlace normal navegaria la ventana de Mulsa fuera de la app: las hojas se abren en el navegador.
 @api.post("/open-url")

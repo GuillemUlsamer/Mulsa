@@ -27,6 +27,7 @@ export class Settings implements OnInit, OnDestroy {
   status = signal('');
   saving = signal(false);
   google = signal(false);
+  driveFolder = signal('');
   configured = signal(false);
   advanced = signal(false);
   mascot = signal(true);
@@ -34,7 +35,11 @@ export class Settings implements OnInit, OnDestroy {
   private sub?: Subscription;
 
   ngOnInit() {
-    this.api.settings().subscribe(s => { this.form.patchValue(s); this.configured.set(s.configured); });
+    this.api.settings().subscribe(s => {
+      this.form.patchValue(s);
+      this.configured.set(s.configured);
+      this.driveFolder.set(s.drive_folder);
+    });
     this.refreshGoogle();
   }
 
@@ -61,6 +66,25 @@ export class Settings implements OnInit, OnDestroy {
 
   googleLogout() {
     this.api.googleLogout().subscribe(() => { this.google.set(false); this.status.set(''); });
+  }
+
+  pickDriveFolder() {
+    this.status.set('Choose a folder in the browser...');
+    this.api.openPicker(location.origin, 'folder').subscribe();
+    this.sub?.unsubscribe();
+    this.sub = this.api.events().subscribe(e => {
+      if (e.kind !== 'line' || !e.text.startsWith('Google playlists:')) return;
+      this.status.set(e.text);
+      this.api.settings().subscribe(s => this.driveFolder.set(s.drive_folder));
+      this.sub?.unsubscribe();
+    });
+  }
+
+  clearDriveFolder() {
+    this.api.clearDriveFolder().subscribe(() => {
+      this.driveFolder.set('');
+      this.status.set('New playlists will be created in Drive root.');
+    });
   }
 
   save() {
