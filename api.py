@@ -1,5 +1,6 @@
 import json
 import queue
+import re
 import threading
 import sys
 import webbrowser
@@ -378,26 +379,132 @@ def import_release(name: str, body: dict):
     token = _config().get("discogs_token", "")
     return _background(lambda: sheets.import_release(spreadsheet, body["volume"], body["release_id"], token), "Import finished.")
 
+def _normalize_title(title: str) -> str:
+    s = title.lower().strip()
+    for prefix in ("various - ", "various artists - "):
+        if s.startswith(prefix):
+            s = s[len(prefix):].strip()
+    return s
+
+def _score_release(r: dict, query: str) -> int:
+    q = _normalize_title(query)
+    title = _normalize_title(r.get("title", ""))
+    formats = {f.lower() for f in (r.get("format") or [])}
+    score = 0
+    if title == q:
+        score += 100
+    elif title.startswith(q):
+        score += 50
+    elif q in title:
+        score += 20
+    if "compilation" in formats:
+        score += 30
+    if "cd" in formats:
+        score += 25
+    return score
+
+def _format_search_results(raw_results: list, query: str, sort_by_year: bool = False) -> list:
+    if sort_by_year:
+        def year_key(r):
+            y = str(r.get("year") or "").strip()
+            return (int(y) if y.isdigit() else 9999, -_score_release(r, query))
+        ordered = sorted(raw_results, key=year_key)
+    else:
+        ordered = sorted(raw_results, key=lambda r: _score_release(r, query), reverse=True)
+    return [
+        {
+            "id": r.get("id"),
+            "title": r.get("title", ""),
+            "year": r.get("year", ""),
+            "thumb": r.get("thumb", ""),
+            "format": r.get("format", []),
+        }
+        for r in ordered
+    ]
+
 @api.get("/discogs/search")
-def search_discogs(q: str = "", type: str = "release"):
+def search_discogs(q: str = "", type: str = "release", page: int = 1):
     if not q.strip():
-        return {"results": []}
+        return {"results": [], "page": 1, "pages": 1}
+    query = q.strip()
     token = _config().get("discogs_token", "")
     try:
-        data = discogs.search(q.strip(), type_=type, token=token)
-        results = [
-            {
-                "id": r.get("id"),
-                "title": r.get("title", ""),
-                "year": r.get("year", ""),
-                "thumb": r.get("thumb", ""),
-                "format": r.get("format", []),
-            }
-            for r in data.get("results", [])
-        ]
-        return {"results": results}
+        data = discogs.search(query, type_=type, token=token, page=max(1, page))
+        pag = data.get("pagination") or {}
+        return {
+            "results": _format_search_results(data.get("results", []), query),
+            "page": pag.get("page", page),
+            "pages": pag.get("pages", 1),
+        }
     except Exception as e:
         raise HTTPException(502, f"Discogs search error: {e}")
+
+def _format_label_releases(raw_releases: list, query: str) -> list:
+    items = []
+    for r in raw_releases:
+        fmt_raw = r.get("format") or ""
+        fmt = [f.strip() for f in fmt_raw.split(",") if f.strip()] if isinstance(fmt_raw, str) else fmt_raw
+        artist = (r.get("artist") or "").strip()
+        title = (r.get("title") or "").strip()
+        full_title = f"{artist} - {title}" if artist and title else (title or artist)
+        yr = r.get("year")
+        year_str = str(yr) if yr and str(yr) != "0" else ""
+        items.append({
+            "id": r.get("id"),
+            "title": full_title,
+            "year": year_str,
+            "thumb": r.get("thumb", ""),
+            "format": fmt,
+            "is_master": "/masters/" in (r.get("resource_url") or ""),
+        })
+    items.sort(key=lambda x: (int(x["year"]) if x["year"].isdigit() else 9999, -_score_release(x, query)))
+    return items
+
+@api.get("/discogs/series/{release_id}")
+def search_discogs_series(release_id: int, page: int = 1):
+    token = _config().get("discogs_token", "")
+    p = max(1, page)
+    try:
+        rel = discogs.release(release_id, token=token)
+        series = rel.get("series") or []
+        if series:
+            sid = series[0]["id"]
+            name = re.sub(r"\s*\(\d+\)$", "", series[0].get("name", "")).strip()
+            data = discogs.label_releases(sid, token=token, per_page=50, page=p)
+            pag = data.get("pagination") or {}
+            return {
+                "series": name,
+                "results": _format_label_releases(data.get("releases", []), name),
+                "page": pag.get("page", p),
+                "pages": pag.get("pages", 1),
+            }
+        query = re.sub(r"\s*\(\d+\)$", "", rel.get("title", "")).strip()
+        if not query:
+            return {"series": "", "results": [], "page": 1, "pages": 1}
+        data = discogs.search(type_="release", token=token, page=p, release_title=query, sort="year", sort_order="asc")
+        pag = data.get("pagination") or {}
+        return {
+            "series": query,
+            "results": _format_search_results(data.get("results", []), query, sort_by_year=True),
+            "page": pag.get("page", p),
+            "pages": pag.get("pages", 1),
+        }
+    except Exception as e:
+        raise HTTPException(502, f"Discogs series error: {e}")
+
+@api.get("/discogs/master/{master_id}")
+def resolve_discogs_master(master_id: int):
+    token = _config().get("discogs_token", "")
+    try:
+        m = discogs.master(master_id, token=token)
+        main_id = m.get("main_release")
+        if not main_id:
+            raise HTTPException(404, "Master has no main release.")
+        return {"id": main_id}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(502, f"Discogs master error: {e}")
 
 @api.post("/playlists/{name}/import-releases")
 def import_releases(name: str, body: dict):

@@ -31,10 +31,25 @@ def _get(path, token=''):
 def release(release_id, token=''):
     return _get(f'/releases/{release_id}', token)
 
+def master(master_id, token=''):
+    return _get(f'/masters/{master_id}', token)
+
+def label_releases(label_id, token='', per_page=50, page=1):
+    return _get(f'/labels/{label_id}/releases?per_page={per_page}&page={page}', token)
+
 def list_items(list_id, token=''):
     return _get(f'/lists/{list_id}', token)
 
-def search(query, type_='release', token='', per_page=25):
+def search(query='', type_='release', token='', per_page=50, page=1, release_title='', sort='', sort_order=''):
     # La API de Discogs filtra por tipo (release para evitar masters)
-    q = requests.utils.quote(query)
-    return _get(f'/database/search?q={q}&type={type_}&per_page={per_page}', token)
+    params = {'type': type_, 'per_page': per_page, 'page': page}
+    if release_title:
+        params['release_title'] = release_title
+    elif query:
+        params['q'] = query
+    if sort:
+        params['sort'] = sort
+    if sort_order:
+        params['sort_order'] = sort_order
+    qs = requests.compat.urlencode(params)
+    return _get(f'/database/search?{qs}', token)
