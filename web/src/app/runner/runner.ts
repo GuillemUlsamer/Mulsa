@@ -169,12 +169,26 @@ export class Runner implements OnInit, OnDestroy {
     this.api.go(['/'], { selected: this.name(), closing: true });
   }
 
+  confirmDelete = signal(false);
+  deleting = signal(false);
+  deleteError = signal('');
+
   remove() {
-    const what = this.isGoogle() ? 'Send the sheet to the Drive trash?' : 'Remove the imported xlsx from Mulsa?';
-    if (!confirm(`${what}\nDownloaded music is kept.`)) return;
+    this.deleteError.set('');
+    this.confirmDelete.set(true);
+  }
+
+  cancelRemove() {
+    if (!this.deleting()) this.confirmDelete.set(false);
+  }
+
+  confirmRemove() {
+    if (this.deleting()) return;
+    this.deleting.set(true);
+    this.deleteError.set('');
     this.api.deletePlaylist(this.name()).subscribe({
       next: () => { this.api.playlistsStale.set(true); this.router.navigateByUrl('/'); },
-      error: e => alert(e.error?.detail ?? 'Could not delete'),
+      error: e => { this.deleting.set(false); this.deleteError.set(e.error?.detail ?? 'Could not delete'); },
     });
   }
 

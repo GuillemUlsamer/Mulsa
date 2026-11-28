@@ -124,3 +124,11 @@
   .summary { margin: 16px 16px 24px; }
   .idle { padding: 24px 16px; }
 }
+
+.modal-scrim { position: fixed; inset: 0; z-index: 80; display: flex; align-items: center; justify-content: center; background: rgba(31, 36, 46, .40); backdrop-filter: blur(4px); }
+.modal { width: min(380px, calc(100vw - 32px)); background: #FFF; border: 1px solid var(--border); border-radius: 2px; padding: 20px 24px; box-shadow: 0 12px 32px rgba(20, 24, 32, .18); }
+.modal-title { font-size: 16px; font-weight: 700; color: var(--text); }
+.modal-body { margin: 8px 0 0; font-size: 13px; line-height: 18px; color: var(--muted); }
+.modal-err { margin: 8px 0 0; font-size: 13px; color: var(--failed); }
+.modal-actions { margin-top: 18px; display: flex; justify-content: flex-end; gap: 8px; }
+.btn-danger { background: var(--failed); border-color: var(--failed); color: #FFF; &:hover { filter: brightness(.92); } }

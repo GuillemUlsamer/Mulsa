@@ -7,6 +7,31 @@
     <button actions class="btn" (click)="remove()">Delete</button>
   }
 
+  @if (confirmDelete()) {
+    <div class="modal-scrim" (click)="cancelRemove()">
+      <div class="modal" (click)="$event.stopPropagation()">
+        <div class="modal-title">Delete "{{ name() }}"?</div>
+        <p class="modal-body">
+          @if (isGoogle()) {
+            This will remove the playlist from Mulsa and send the sheet to your Google Drive trash.
+          } @else {
+            This will remove the imported playlist from Mulsa.
+          }
+          Downloaded songs on your disk are kept.
+        </p>
+        @if (deleteError()) {
+          <p class="modal-err">{{ deleteError() }}</p>
+        }
+        <div class="modal-actions">
+          <button type="button" class="btn" (click)="cancelRemove()" [disabled]="deleting()">Cancel</button>
+          <button type="button" class="btn btn-danger" (click)="confirmRemove()" [disabled]="deleting()">
+            {{ deleting() ? 'Deleting…' : 'Delete' }}
+          </button>
+        </div>
+      </div>
+    </div>
+  }
+
   <div class="inside">
     <!-- libreto: temas del volumen activo -->
     <div class="booklet" #booklet>
