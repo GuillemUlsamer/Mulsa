@@ -31,6 +31,10 @@ export class Setup implements OnInit, OnDestroy {
   searchQuery = '';
   searching = signal(false);
   searchError = signal('');
+  activeSeries = signal('');
+  seriesReleaseId = signal<number | null>(null);
+  searchPage = signal(1);
+  searchPages = signal(1);
   searchResults = signal<DiscogsSearchResult[]>([]);
   selectedReleases = signal<DiscogsSearchResult[]>([]);
   releaseIds: Record<string, string> = {};
@@ -99,14 +103,18 @@ export class Setup implements OnInit, OnDestroy {
     return this.selectedReleases().some(r => r.id === id);
   }
 
-  searchDiscogs() {
+  searchDiscogs(page = 1) {
     const q = this.searchQuery.trim();
     if (!q || this.searching() || this.busy()) return;
+    this.activeSeries.set('');
+    this.seriesReleaseId.set(null);
     this.searching.set(true);
     this.searchError.set('');
-    this.api.discogsSearch(q).subscribe({
+    this.api.discogsSearch(q, 'release', page).subscribe({
       next: res => {
         this.searching.set(false);
+        this.searchPage.set(res.page ?? page);
+        this.searchPages.set(res.pages ?? 1);
         this.searchResults.set(res.results ?? []);
         if (!res.results?.length) {
           this.searchError.set('No releases found for this search.');
@@ -127,6 +135,21 @@ export class Setup implements OnInit, OnDestroy {
 
   addSelectedRelease(r: DiscogsSearchResult) {
     if (this.isSelected(r.id)) return;
+    if (r.is_master) {
+      this.api.discogsMaster(r.id).subscribe({
+        next: res => {
+          if (!this.isSelected(res.id)) {
+            this.pushSelectedRelease({ ...r, id: res.id, is_master: false });
+          }
+        },
+        error: e => this.searchError.set(e?.error?.detail ?? 'Could not resolve master release'),
+      });
+      return;
+    }
+    this.pushSelectedRelease(r);
+  }
+
+  private pushSelectedRelease(r: DiscogsSearchResult) {
     if (!this.newName.trim()) {
       this.newName = this.cleanCompilationTitle(r.title);
     }
@@ -147,10 +170,51 @@ export class Setup implements OnInit, OnDestroy {
     this.selectedReleases.set(list);
   }
 
-  findSeries(r: DiscogsSearchResult) {
-    const series = this.cleanCompilationTitle(r.title);
-    this.searchQuery = series;
-    this.searchDiscogs();
+  findSeries(r: DiscogsSearchResult, page = 1) {
+    if (this.searching() || this.busy()) return;
+    this.searching.set(true);
+    this.searchError.set('');
+    this.seriesReleaseId.set(r.id);
+    this.api.discogsSeries(r.id, page).subscribe({
+      next: res => {
+        this.searching.set(false);
+        this.activeSeries.set(res.series || this.cleanCompilationTitle(r.title));
+        this.searchPage.set(res.page ?? page);
+        this.searchPages.set(res.pages ?? 1);
+        this.searchResults.set(res.results ?? []);
+        if (!res.results?.length) {
+          this.searchError.set('No releases found for this series.');
+        }
+      },
+      error: e => {
+        this.searching.set(false);
+        this.searchError.set(e?.error?.detail ?? 'Error searching Discogs series');
+      }
+    });
+  }
+
+  goToSearchPage(delta: number) {
+    const next = this.searchPage() + delta;
+    if (next < 1 || next > this.searchPages() || this.searching()) return;
+    const sid = this.seriesReleaseId();
+    if (sid !== null) {
+      this.findSeries({ id: sid } as DiscogsSearchResult, next);
+    } else {
+      this.searchDiscogs(next);
+    }
+  }
+
+  clearSeries() {
+    this.activeSeries.set('');
+    this.seriesReleaseId.set(null);
+    if (this.searchQuery.trim()) {
+      this.searchDiscogs(1);
+    } else {
+      this.searchResults.set([]);
+      this.searchPage.set(1);
+      this.searchPages.set(1);
+      this.searchError.set('');
+    }
   }
 
   createWithReleases() {

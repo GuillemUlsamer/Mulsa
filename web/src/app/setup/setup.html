@@ -24,46 +24,64 @@
 
         <div class="search-box">
           <h2>Find compilation on Discogs</h2>
-          <div class="control">
-            <input [(ngModel)]="searchQuery" placeholder="e.g. Thunderdome, Hardcore Overdose..." [disabled]="busy() || searching()" (keydown.enter)="searchDiscogs()" />
-            <button type="button" class="btn" (click)="searchDiscogs()" [disabled]="busy() || searching() || !searchQuery.trim()">
-              {{ searching() ? 'Searching…' : 'Search' }}
-            </button>
-          </div>
-          <p class="help">Search releases on Discogs to build your playlist volumes in order.</p>
-
-          @if (searchError()) {
-            <p class="status error">{{ searchError() }}</p>
-          }
-
-          @if (searchResults().length > 0) {
-            <div class="results">
-              @for (r of searchResults(); track r.id) {
-                <div class="card">
-                  @if (r.thumb) {
-                    <img class="thumb" [src]="r.thumb" alt="" />
-                  } @else {
-                    <div class="thumb empty"></div>
-                  }
-                  <div class="info">
-                    <div class="t" [title]="r.title">{{ r.title }}</div>
-                    <div class="m">
-                      @if (r.year) { <span>{{ r.year }}</span> }
-                      @if (r.format?.length) { <span> &middot; {{ r.format.join(', ') }}</span> }
-                    </div>
-                  </div>
-                  <div class="actions">
-                    <button type="button" class="btn btn-sm" (click)="addSelectedRelease(r)" [disabled]="isSelected(r.id)">
-                      {{ isSelected(r.id) ? 'Added' : '+ Add' }}
-                    </button>
-                    <button type="button" class="btn btn-sm" (click)="findSeries(r)" title="Search related volumes of this compilation">
-                      Series
-                    </button>
-                  </div>
+          <div class="discogs-card">
+            <div class="discogs-card-head">
+              @if (activeSeries()) {
+                <div class="series-bar">
+                  <div class="series-title"><span>Serie:</span> {{ activeSeries() }}</div>
+                  <button type="button" class="btn btn-sm" (click)="clearSeries()" [disabled]="searching()">&larr; Search</button>
                 </div>
+              } @else {
+                <div class="control">
+                  <input [(ngModel)]="searchQuery" placeholder="e.g. Thunderdome, Hardcore Overdose..." [disabled]="busy() || searching()" (keydown.enter)="searchDiscogs()" />
+                  <button type="button" class="btn" (click)="searchDiscogs()" [disabled]="busy() || searching() || !searchQuery.trim()">
+                    {{ searching() ? 'Searching…' : 'Search' }}
+                  </button>
+                </div>
+                <p class="help">Search releases on Discogs to build your playlist volumes in order.</p>
+              }
+
+              @if (searchError()) {
+                <p class="status error">{{ searchError() }}</p>
               }
             </div>
-          }
+
+            @if (searchResults().length > 0) {
+              <div class="results">
+                @for (r of searchResults(); track r.id) {
+                  <div class="card">
+                    @if (r.thumb) {
+                      <img class="thumb" [src]="r.thumb" alt="" />
+                    } @else {
+                      <div class="thumb empty"></div>
+                    }
+                    <div class="info">
+                      <div class="t" [title]="r.title">{{ r.title }}</div>
+                      <div class="m">
+                        @if (r.year) { <span>{{ r.year }}</span> }
+                        @if (r.format?.length) { <span> &middot; {{ r.format.join(', ') }}</span> }
+                      </div>
+                    </div>
+                    <div class="actions">
+                      <button type="button" class="btn btn-sm" (click)="addSelectedRelease(r)" [disabled]="isSelected(r.id)">
+                        {{ isSelected(r.id) ? 'Added' : '+ Add' }}
+                      </button>
+                      <button type="button" class="btn btn-sm" (click)="findSeries(r)" [disabled]="searching()" title="Search related volumes of this compilation">
+                        Series
+                      </button>
+                    </div>
+                  </div>
+                }
+              </div>
+              @if (searchPages() > 1) {
+                <div class="discogs-card-foot">
+                  <button type="button" class="btn btn-sm" (click)="goToSearchPage(-1)" [disabled]="searching() || searchPage() <= 1">&lsaquo; Prev</button>
+                  <span>Page {{ searchPage() }} / {{ searchPages() }}</span>
+                  <button type="button" class="btn btn-sm" (click)="goToSearchPage(1)" [disabled]="searching() || searchPage() >= searchPages()">Next &rsaquo;</button>
+                </div>
+              }
+            }
+          </div>
         </div>
       </div>
 

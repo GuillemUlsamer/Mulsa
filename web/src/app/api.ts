@@ -51,6 +51,7 @@ export interface DiscogsSearchResult {
     year: string;
     thumb: string;
     format: string[];
+    is_master?: boolean;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -136,8 +137,14 @@ export class Api {
     importReleases(name: string, release_ids: (string | number)[]) {
         return this.http.post(`${this.base}/playlists/${encodeURIComponent(name)}/import-releases`, { release_ids });
     }
-    discogsSearch(query: string, type = 'release') {
-        return this.http.get<{results: DiscogsSearchResult[]}>(`${this.base}/discogs/search`, { params: { q: query, type } });
+    discogsSearch(query: string, type = 'release', page = 1) {
+        return this.http.get<{results: DiscogsSearchResult[], page: number, pages: number}>(`${this.base}/discogs/search`, { params: { q: query, type, page } });
+    }
+    discogsSeries(releaseId: number, page = 1) {
+        return this.http.get<{series: string, results: DiscogsSearchResult[], page: number, pages: number}>(`${this.base}/discogs/series/${releaseId}`, { params: { page } });
+    }
+    discogsMaster(masterId: number) {
+        return this.http.get<{id: number}>(`${this.base}/discogs/master/${masterId}`);
     }
     importRelease(name: string, volume: string, release_id: string) {
         return this.http.post(`${this.base}/playlists/${encodeURIComponent(name)}/import-release`, { volume, release_id });
