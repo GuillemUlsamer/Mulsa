@@ -37,6 +37,7 @@ export class Setup implements OnInit, OnDestroy {
   searchPages = signal(1);
   searchResults = signal<DiscogsSearchResult[]>([]);
   selectedReleases = signal<DiscogsSearchResult[]>([]);
+  discogsConfirm = signal<DiscogsSearchResult | null>(null);
   releaseIds: Record<string, string> = {};
   info = signal<PlaylistInfo | null>(null);
   volumes = computed(() => this.info()?.volumes ?? []);
@@ -129,7 +130,7 @@ export class Setup implements OnInit, OnDestroy {
 
   cleanCompilationTitle(raw: string): string {
     let s = raw.replace(/^(Various|Various Artists)\s*[-–—:]\s*/i, '').trim();
-    s = s.replace(/\s*[-–—:]?\s*(Vol(\.|ume)?|Chapter|Part|Pt\.?|#)?\s*([0-9]+|[IVXLCDM]+)$/i, '').trim();
+    s = s.replace(/\s*[-–—:]?\s+(?:(?:Vol(?:\.|ume)?|Chapter|Part|Pt\.?|#)\s*)?(?:[0-9]+|[IVXLCDM]+)$/i, '').trim();
     return s || raw;
   }
 
@@ -151,9 +152,20 @@ export class Setup implements OnInit, OnDestroy {
 
   private pushSelectedRelease(r: DiscogsSearchResult) {
     if (!this.newName.trim()) {
-      this.newName = this.cleanCompilationTitle(r.title);
+      this.newName = this.activeSeries() || this.cleanCompilationTitle(r.title);
     }
     this.selectedReleases.update(list => [...list, r]);
+  }
+
+  askOpenDiscogs(r: DiscogsSearchResult) {
+    this.discogsConfirm.set(r);
+  }
+
+  confirmOpenDiscogs() {
+    const r = this.discogsConfirm();
+    if (!r) return;
+    this.discogsConfirm.set(null);
+    this.api.openUrl(`https://www.discogs.com/release/${r.id}`).subscribe();
   }
 
   removeSelectedRelease(index: number) {
