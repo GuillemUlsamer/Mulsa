@@ -17,7 +17,8 @@ from stop import check_stop
 
 SESSION = requests.Session()
 USERS_FILE = APP_DIR / 'users.json'
-SEARCH_WAIT_SEC = 3
+SEARCH_WAIT_SEC = 5
+SEARCH_MIN_INTERVAL_SEC = 3
 QUEUE_WAIT_SEC = 45
 LONG_QUEUE_WAIT_SEC = 180
 DOWNLOAD_WAIT_SEC = 240
@@ -60,9 +61,12 @@ def slskd_get(path, **params):
 
 SERVER_ERRORS = (409, 500, 502, 503)
 SERVER_ERRORS_LIMIT = 10
-RECONNECT_WAIT_SEC = 120
+RECONNECT_WAIT_SEC = 180
 _errors = 0
 _errors_lock = threading.Lock()
+_reconnect_lock = threading.Lock()
+_search_lock = threading.Lock()
+_next_search_at = 0.0
 
 def _reset_errors():
     global _errors
@@ -76,37 +80,62 @@ def _count_error():
         if _errors >= SERVER_ERRORS_LIMIT:
             raise SystemExit(f"slskd rejected {_errors} requests in a row; stopping (nothing marked as failed).")
 
+# Espacia las busquedas globales entre hilos para no saturar al servidor de Soulseek.
+def _wait_search_slot():
+    global _next_search_at
+    with _search_lock:
+        now = time.time()
+        target = max(now, _next_search_at)
+        _next_search_at = target + SEARCH_MIN_INTERVAL_SEC
+    while True:
+        remaining = target - time.time()
+        if remaining <= 0:
+            break
+        check_stop()
+        time.sleep(min(0.5, remaining))
+
 # Devuelve True si hubo que esperar y slskd volvio; SystemExit si no vuelve a tiempo.
 def _wait_if_disconnected():
-    deadline = time.time() + RECONNECT_WAIT_SEC
-    waited = False
-    while True:
-        try:
-            if slskd_logged_in():
-                return waited
-        except requests.RequestException:
-            pass
-        if time.time() > deadline:
-            raise SystemExit("slskd lost its Soulseek connection and did not recover.")
-        if not waited:
-            log.detail("slskd is not connected to Soulseek, waiting for it to reconnect...")
-            waited = True
+    while not _reconnect_lock.acquire(timeout=1):
         check_stop()
-        time.sleep(3)
+    try:
+        deadline = time.time() + RECONNECT_WAIT_SEC
+        waited = False
+        while True:
+            try:
+                if slskd_logged_in():
+                    return waited
+            except requests.RequestException:
+                pass
+            if time.time() > deadline:
+                raise SystemExit("slskd lost its Soulseek connection and did not recover.")
+            if not waited:
+                log.detail("slskd is not connected to Soulseek, waiting for it to reconnect...")
+                waited = True
+            check_stop()
+            time.sleep(3)
+    finally:
+        _reconnect_lock.release()
 
 def slskd_post(path, payload):
-    r = SESSION.post(f"{slskd_url()}{path}", headers=slskd_headers(), json=payload, timeout=30)
-    if r.status_code in SERVER_ERRORS:
-        # se registra el cuerpo: dice por que slskd rechaza la peticion
-        log.detail(f"slskd answered {r.status_code} to {path}: {r.text[:200]}")
-        if _wait_if_disconnected():
-            _reset_errors()
-        else:
+    for _ in range(3):
+        if path == "/searches":
+            _wait_search_slot()
+        r = SESSION.post(f"{slskd_url()}{path}", headers=slskd_headers(), json=payload, timeout=30)
+        if r.status_code in SERVER_ERRORS:
+            # se registra el cuerpo: dice por que slskd rechaza la peticion
+            log.detail(f"slskd answered {r.status_code} to {path}: {r.text[:200]}")
+            if _wait_if_disconnected() or r.status_code == 409:
+                _reset_errors()
+                time.sleep(1)
+                continue
             _count_error()
-    elif r.ok:
-        _reset_errors()
+        elif r.ok:
+            _reset_errors()
+        r.raise_for_status()
+        return r.json() if r.content else None
     r.raise_for_status()
-    return r.json() if r.content else None
+    return None
 
 # para comprobar que esté arrancado el slskd
 def slskd_logged_in():
