@@ -5,23 +5,6 @@
     <!-- modo A: crear -->
     <div class="halves">
       <div class="col form">
-        <h2>New playlist</h2>
-        <div class="grid">
-          <label for="pname">Name <span class="req">*</span></label>
-          <div>
-            <div class="control">
-              <input id="pname" [(ngModel)]="newName" placeholder="e.g. Hardcore Overdose" [disabled]="busy()" (keydown.enter)="selectedReleases().length ? createWithReleases() : create()" />
-              <button type="button" class="btn btn-primary" (click)="selectedReleases().length ? createWithReleases() : create()" [disabled]="busy() || !newName.trim()">
-                {{ selectedReleases().length ? 'Create & import (' + selectedReleases().length + ')' : 'Create' }}
-              </button>
-            </div>
-            <p class="help">
-              @if (driveFolder()) { Created in your Drive folder "{{ driveFolder() }}" } @else { Created in the root of your Drive (pick a folder with Add from Google) }
-              with a Releases sheet and {{ selectedReleases().length || 1 }} {{ selectedReleases().length === 1 || !selectedReleases().length ? 'volume' : 'volumes' }}.
-            </p>
-          </div>
-        </div>
-
         <div class="search-box">
           <h2>Find compilation on Discogs</h2>
           <div class="discogs-card">
@@ -84,12 +67,30 @@
               }
             }
           </div>
+
+          <div class="adv-toggle">
+            <button type="button" class="text-btn" (click)="showAdvanced.set(!showAdvanced())">
+              {{ showAdvanced() ? 'Hide list ID import' : 'Import by Discogs list ID' }}
+            </button>
+            @if (showAdvanced()) {
+              <div class="control adv-row">
+                <input [(ngModel)]="listId" placeholder="Discogs list ID or URL" [disabled]="busy()" (keydown.enter)="createWithList()" />
+                <button type="button" class="btn" (click)="createWithList()" [disabled]="busy() || !newName.trim() || !listId.trim()">Import list</button>
+              </div>
+            }
+          </div>
         </div>
       </div>
 
       <!-- panel derecho: vista previa 3D si no hay seleccion, o cola de volumenes si los hay -->
       @if (selectedReleases().length === 0) {
         <div class="paper preview">
+          <div class="preview-name">
+            <input [(ngModel)]="newName" placeholder="Playlist name *" [disabled]="busy()" (keydown.enter)="create()" />
+            <p class="help">
+              @if (driveFolder()) { Folder: "{{ driveFolder() }}" } @else { Created in Drive root }
+            </p>
+          </div>
           <div class="stage">
             <div class="case">
               <div class="edge t"></div><div class="edge b"></div><div class="edge l"></div><div class="edge r"></div>
@@ -105,9 +106,12 @@
       } @else {
         <div class="paper queue">
           <div class="queue-head">
-            <div>
-              <div class="title">Volumes in queue</div>
-              <div class="sub">{{ selectedReleases().length }} {{ selectedReleases().length === 1 ? 'release' : 'releases' }} selected</div>
+            <div class="queue-title-wrap">
+              <input [(ngModel)]="newName" placeholder="Playlist name *" [disabled]="busy()" (keydown.enter)="createWithReleases()" />
+              <div class="sub">
+                {{ selectedReleases().length }} {{ selectedReleases().length === 1 ? 'volume' : 'volumes' }}
+                @if (driveFolder()) { · Folder: "{{ driveFolder() }}" }
+              </div>
             </div>
             <button type="button" class="btn btn-sm" (click)="selectedReleases.set([])">Clear</button>
           </div>
@@ -134,39 +138,19 @@
           </div>
           <div class="queue-foot">
             <button type="button" class="btn btn-primary" style="width: 100%" (click)="createWithReleases()" [disabled]="busy() || !newName.trim()">
-              Create playlist & import ({{ selectedReleases().length }} vols)
+              Create & import ({{ selectedReleases().length }} vols)
             </button>
           </div>
         </div>
       }
     </div>
   } @else {
-    <!-- modo B: rellenar volumenes -->
+    <!-- modo B: playlist existente -->
     <div class="halves">
       <div class="col fill">
         <div class="head">
-          <div class="title">Fill the volumes</div>
-          <div class="sub">Import a whole Discogs list, or create empty volumes and import one release into each.</div>
-        </div>
-        <div class="options">
-          <div class="option">
-            <div class="o-title">Import a Discogs list</div>
-            <p class="help">One volume per release in the list. Replaces the current volumes.</p>
-            <div class="control">
-              <input class="list-id" [(ngModel)]="listId" placeholder="List ID" [disabled]="busy()" (keydown.enter)="importList()" />
-              <button type="button" class="btn btn-primary" (click)="importList()" [disabled]="busy()">Import list</button>
-            </div>
-          </div>
-          <div class="or"><span>OR</span></div>
-          <div class="option">
-            <div class="o-title">Set up volumes</div>
-            <p class="help">Creates empty volumes V 1..N with headers; then import a release into each one.</p>
-            <p class="help strong">Use a Discogs <b>release</b> ID (discogs.com/release/…), not a master ID (discogs.com/master/…).</p>
-            <div class="control">
-              <input class="count" type="number" min="1" [(ngModel)]="volumeCount" [disabled]="busy()" />
-              <button type="button" class="btn" (click)="setup()" [disabled]="busy()">Set up</button>
-            </div>
-          </div>
+          <div class="title">Import activity</div>
+          <div class="sub">Replace individual volumes on the right, or use advanced options below.</div>
         </div>
         <div class="activity">
           <div class="a-head">
@@ -181,6 +165,33 @@
               <span class="result" [class.ok]="r.ok === true" [class.err]="r.ok === false">{{ r.result }}</span>
             </div>
           }
+
+          <div class="adv-toggle">
+            <button type="button" class="text-btn" (click)="showAdvanced.set(!showAdvanced())">
+              {{ showAdvanced() ? 'Hide advanced' : 'Advanced (import list / reset volumes)' }}
+            </button>
+            @if (showAdvanced()) {
+              <div class="options">
+                <div class="option">
+                  <div class="o-title">Import a Discogs list</div>
+                  <p class="help">One volume per release in the list. Replaces the current volumes.</p>
+                  <div class="control">
+                    <input class="list-id" [(ngModel)]="listId" placeholder="List ID" [disabled]="busy()" (keydown.enter)="importList()" />
+                    <button type="button" class="btn btn-primary" (click)="importList()" [disabled]="busy()">Import list</button>
+                  </div>
+                </div>
+                <div class="or"><span>OR</span></div>
+                <div class="option">
+                  <div class="o-title">Set up volumes</div>
+                  <p class="help">Creates empty volumes V 1..N with headers.</p>
+                  <div class="control">
+                    <input class="count" type="number" min="1" [(ngModel)]="volumeCount" [disabled]="busy()" />
+                    <button type="button" class="btn" (click)="setup()" [disabled]="busy()">Set up</button>
+                  </div>
+                </div>
+              </div>
+            }
+          </div>
         </div>
       </div>
       <div class="paper volumes">

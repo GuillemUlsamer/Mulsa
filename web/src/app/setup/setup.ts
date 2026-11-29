@@ -47,6 +47,7 @@ export class Setup implements OnInit, OnDestroy {
   status = signal('');
   error = signal(false);
   busy = signal(false);
+  showAdvanced = signal(false);
   imports = signal<ImportRow[]>([]);
   progress = signal<{ done: number; total: number; pct: number } | null>(null);
   activityTitle = computed(() => {
@@ -60,8 +61,11 @@ export class Setup implements OnInit, OnDestroy {
     if (this.name()) {
       this.loadVolumes();
       const auto = history.state?.autoImport;
+      const autoList = history.state?.autoImportList;
       if (auto && Array.isArray(auto) && auto.length > 0) {
         this.startImport(this.api.importReleases(this.name()!, auto));
+      } else if (autoList) {
+        this.startImport(this.api.importList(this.name()!, autoList));
       }
     } else {
       this.api.settings().subscribe(s => this.driveFolder.set(s.drive_folder));
@@ -240,6 +244,22 @@ export class Setup implements OnInit, OnDestroy {
       next: () => {
         this.api.playlistsStale.set(true);
         this.api.go(['/setup', name], { autoImport: releases.map(r => r.id) });
+      },
+      error: e => this.fail(e),
+    });
+  }
+
+  createWithList() {
+    const name = this.newName.trim();
+    const id = this.listId.trim().match(/(\d+)/)?.[1];
+    if (!name || !id || this.busy()) return;
+    this.busy.set(true);
+    this.error.set(false);
+    this.status.set('Creating playlist...');
+    this.api.newPlaylist(name, 1).subscribe({
+      next: () => {
+        this.api.playlistsStale.set(true);
+        this.api.go(['/setup', name], { autoImportList: id });
       },
       error: e => this.fail(e),
     });
