@@ -118,6 +118,11 @@
                 }
                 <div class="name" [title]="r.title">{{ r.title }}</div>
                 <div class="btns">
+                  <button type="button" class="btn btn-sm btn-icon" (click)="askOpenDiscogs(r)" title="Open on Discogs">
+                    <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M9 3h4v4M13 3L7 9M12 9v4H3V4h4" />
+                    </svg>
+                  </button>
                   <button type="button" class="btn btn-sm" (click)="moveRelease(idx, -1)" [disabled]="idx === 0" title="Move up">&uarr;</button>
                   <button type="button" class="btn btn-sm" (click)="moveRelease(idx, 1)" [disabled]="idx === selectedReleases().length - 1" title="Move down">&darr;</button>
                   <button type="button" class="btn btn-sm" (click)="removeSelectedRelease(idx)" title="Remove">&times;</button>
@@ -195,6 +200,19 @@
               <button type="button" class="btn" (click)="importRelease(v.title)" [disabled]="busy()">Import</button>
             </div>
           }
+        </div>
+      </div>
+    </div>
+  }
+
+  @if (discogsConfirm(); as r) {
+    <div class="modal-scrim" (click)="discogsConfirm.set(null)">
+      <div class="modal" (click)="$event.stopPropagation()">
+        <div class="modal-title">Open on Discogs?</div>
+        <p class="modal-body">Open "{{ r.title }}" in your browser?</p>
+        <div class="modal-actions">
+          <button type="button" class="btn" (click)="discogsConfirm.set(null)">Cancel</button>
+          <button type="button" class="btn btn-primary" (click)="confirmOpenDiscogs()">Open</button>
         </div>
       </div>
     </div>

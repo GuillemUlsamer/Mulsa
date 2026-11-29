@@ -212,8 +212,8 @@ def clear_drive_folder():
 @api.post("/open-url")
 def open_url(body: dict):
     url = body.get("url", "")
-    if not url.startswith("https://docs.google.com/"):
-        raise HTTPException(400, "only Google Docs links")
+    if not url.startswith(("https://docs.google.com/", "https://www.discogs.com/")):
+        raise HTTPException(400, "only Google Docs or Discogs links")
     webbrowser.open(url)
     return {"status": "opened"}
 
