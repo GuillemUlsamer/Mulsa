@@ -27,7 +27,7 @@ from downloader import download_track
 
 CREDENTIALS_FILE = bootstrap.CREDENTIALS_FILE
 
-THREADS = 5
+THREADS = 3
 
 # Columns (0-indexed)
 COL_ARTIST = 1

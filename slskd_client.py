@@ -17,7 +17,7 @@ from stop import check_stop
 
 SESSION = requests.Session()
 USERS_FILE = APP_DIR / 'users.json'
-SEARCH_WAIT_SEC = 5
+SEARCH_WAIT_SEC = 3
 SEARCH_MIN_INTERVAL_SEC = 3
 QUEUE_WAIT_SEC = 45
 LONG_QUEUE_WAIT_SEC = 180
@@ -65,6 +65,8 @@ RECONNECT_WAIT_SEC = 180
 _errors = 0
 _errors_lock = threading.Lock()
 _reconnect_lock = threading.Lock()
+_connected_event = threading.Event()
+_connected_event.set()
 _search_lock = threading.Lock()
 _next_search_at = 0.0
 
@@ -94,48 +96,56 @@ def _wait_search_slot():
         check_stop()
         time.sleep(min(0.5, remaining))
 
-# Devuelve True si hubo que esperar y slskd volvio; SystemExit si no vuelve a tiempo.
+# Pausa todos los hilos si slskd pierde la conexion, y deja que solo uno verifique
+# la reconexion dando tiempo al servidor de Soulseek.
 def _wait_if_disconnected():
-    while not _reconnect_lock.acquire(timeout=1):
-        check_stop()
+    _connected_event.clear()
+    if not _reconnect_lock.acquire(blocking=False):
+        # Otro hilo ya esta esperando la reconexion: esperamos a que termine
+        while not _connected_event.is_set():
+            check_stop()
+            time.sleep(1)
+        return True
+
     try:
+        log.detail("slskd is not connected to Soulseek, waiting for it to reconnect...")
         deadline = time.time() + RECONNECT_WAIT_SEC
-        waited = False
         while True:
+            check_stop()
+            time.sleep(5)
             try:
                 if slskd_logged_in():
-                    return waited
+                    # Dejamos 2s de margen tras el login antes de que todos los hilos reanuden
+                    time.sleep(2)
+                    _connected_event.set()
+                    return True
             except requests.RequestException:
                 pass
             if time.time() > deadline:
                 raise SystemExit("slskd lost its Soulseek connection and did not recover.")
-            if not waited:
-                log.detail("slskd is not connected to Soulseek, waiting for it to reconnect...")
-                waited = True
-            check_stop()
-            time.sleep(3)
     finally:
         _reconnect_lock.release()
 
 def slskd_post(path, payload):
-    for _ in range(3):
+    # Si slskd se esta reconectando, ningun hilo lanza peticiones
+    while not _connected_event.is_set():
+        check_stop()
+        time.sleep(1)
+
+    while True:
         if path == "/searches":
             _wait_search_slot()
         r = SESSION.post(f"{slskd_url()}{path}", headers=slskd_headers(), json=payload, timeout=30)
         if r.status_code in SERVER_ERRORS:
             # se registra el cuerpo: dice por que slskd rechaza la peticion
             log.detail(f"slskd answered {r.status_code} to {path}: {r.text[:200]}")
-            if _wait_if_disconnected() or r.status_code == 409:
-                _reset_errors()
-                time.sleep(1)
-                continue
-            _count_error()
+            _wait_if_disconnected()
+            _reset_errors()
+            continue
         elif r.ok:
             _reset_errors()
         r.raise_for_status()
         return r.json() if r.content else None
-    r.raise_for_status()
-    return None
 
 # para comprobar que esté arrancado el slskd
 def slskd_logged_in():
