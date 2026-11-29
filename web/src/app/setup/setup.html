@@ -66,9 +66,11 @@
                       <button type="button" class="btn btn-sm" (click)="addSelectedRelease(r)" [disabled]="isSelected(r.id)">
                         {{ isSelected(r.id) ? 'Added' : '+ Add' }}
                       </button>
-                      <button type="button" class="btn btn-sm" (click)="findSeries(r)" [disabled]="searching()" title="Search related volumes of this compilation">
-                        Series
-                      </button>
+                      @if (!activeSeries()) {
+                        <button type="button" class="btn btn-sm" (click)="findSeries(r)" [disabled]="searching()" title="Search related volumes of this compilation">
+                          Series
+                        </button>
+                      }
                     </div>
                   </div>
                 }
