@@ -47,7 +47,8 @@ export class Setup implements OnInit, OnDestroy {
   status = signal('');
   error = signal(false);
   busy = signal(false);
-  showAdvanced = signal(false);
+  listMode = signal(false);
+  editingVolume = signal<string | null>(null);
   imports = signal<ImportRow[]>([]);
   progress = signal<{ done: number; total: number; pct: number } | null>(null);
   activityTitle = computed(() => {
@@ -263,6 +264,35 @@ export class Setup implements OnInit, OnDestroy {
       },
       error: e => this.fail(e),
     });
+  }
+
+  addEmptyVolume() {
+    if (this.busy()) return;
+    this.busy.set(true);
+    this.error.set(false);
+    this.api.addVolume(this.name()!).subscribe({
+      next: () => { this.busy.set(false); this.api.playlistsStale.set(true); this.loadVolumes(); },
+      error: e => this.fail(e),
+    });
+  }
+
+  deleteVol(volume: string) {
+    if (this.busy()) return;
+    this.busy.set(true);
+    this.error.set(false);
+    this.api.deleteVolume(this.name()!, volume).subscribe({
+      next: () => {
+        if (this.editingVolume() === volume) this.editingVolume.set(null);
+        this.busy.set(false);
+        this.api.playlistsStale.set(true);
+        this.loadVolumes();
+      },
+      error: e => this.fail(e),
+    });
+  }
+
+  toggleVolumeEdit(volume: string) {
+    this.editingVolume.update(v => v === volume ? null : volume);
   }
 
   setup() {

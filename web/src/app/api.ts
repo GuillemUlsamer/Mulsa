@@ -131,6 +131,12 @@ export class Api {
     setupPlaylist(name: string, volumes: number) {
         return this.http.post(`${this.base}/playlists/${encodeURIComponent(name)}/setup`, { volumes });
     }
+    addVolume(name: string) {
+        return this.http.post<{volume: string}>(`${this.base}/playlists/${encodeURIComponent(name)}/volumes/add`, {});
+    }
+    deleteVolume(name: string, volume: string) {
+        return this.http.delete(`${this.base}/playlists/${encodeURIComponent(name)}/volumes/${encodeURIComponent(volume)}`);
+    }
     importList(name: string, list_id: string) {
         return this.http.post(`${this.base}/playlists/${encodeURIComponent(name)}/import-list`, { list_id });
     }

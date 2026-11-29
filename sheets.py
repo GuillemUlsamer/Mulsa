@@ -394,6 +394,30 @@ def setup_sheet(spreadsheet, vol_num):
             requests.append({'deleteSheet': {'sheetId': ws.id}})
     spreadsheet.batch_update({'requests': requests})
 
+def add_volume(spreadsheet):
+    existing = [ws.title for ws in spreadsheet.worksheets()]
+    nums = [int(m.group(1)) for t in existing if (m := re.match(r'^V\s+(\d+)$', t))]
+    title = f'V {max(nums, default=0) + 1}'
+    ws = spreadsheet.add_worksheet(title=title, rows=200, cols=26)
+    spreadsheet.values_batch_update({'valueInputOption': 'RAW', 'data': [
+        {'range': f"'{title}'!A1:G1", 'values': [VOLUME_HEADERS]},
+        {'range': f"'{title}'!I1:K1", 'values': [['Album', 'Year', 'CoverURL']]},
+    ]})
+    requests = [_col_width(ws, c, w) for c, w in enumerate(VOLUME_WIDTHS)]
+    requests.append({'updateDimensionProperties': {
+        'range': {'sheetId': ws.id, 'dimension': 'COLUMNS', 'startIndex': 7, 'endIndex': 11},
+        'properties': {'hiddenByUser': True}, 'fields': 'hiddenByUser'}})
+    spreadsheet.batch_update({'requests': requests})
+    return title
+
+def delete_volume(spreadsheet, volume):
+    if volume == RELEASES_SHEET:
+        raise RuntimeError('Cannot delete Releases sheet.')
+    sheets = spreadsheet.worksheets()
+    if len(sheets) <= 1:
+        raise RuntimeError('Cannot delete the only remaining sheet.')
+    spreadsheet.del_worksheet(spreadsheet.worksheet(volume))
+
 def _retry_429(fn, progress=log.line):
     for attempt in range(4):
         try:

@@ -378,6 +378,19 @@ def setup_playlist(name: str, body: dict):
     sheets.setup_sheet(_open_playlist(name), int(body.get("volumes", 1)))
     return {"status": "ok"}
 
+@api.post("/playlists/{name}/volumes/add")
+def add_playlist_volume(name: str):
+    vol = sheets.add_volume(_open_playlist(name))
+    return {"volume": vol}
+
+@api.delete("/playlists/{name}/volumes/{volume}")
+def delete_playlist_volume(name: str, volume: str):
+    try:
+        sheets.delete_volume(_open_playlist(name), volume)
+        return {"status": "ok"}
+    except Exception as e:
+        raise HTTPException(400, str(e))
+
 @api.post("/playlists/{name}/import-list")
 def import_list(name: str, body: dict):
     spreadsheet = _open_playlist(name)
