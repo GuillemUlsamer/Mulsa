@@ -1,67 +1,165 @@
 <app-page [heading]="name() ?? 'New playlist'" [divided]="true">
   <button back class="btn" type="button" (click)="api.go(['/'])">&lsaquo; Playlists</button>
+  @if (name()) {
+    <button actions class="btn" type="button" (click)="api.go(['/setup'])">New playlist</button>
+  }
 
   @if (!name()) {
     <!-- modo A: crear -->
     <div class="halves">
       <div class="col form">
-        <h2>New playlist</h2>
-        <div class="grid">
-          <label for="pname">Name <span class="req">*</span></label>
-          <div>
-            <div class="control">
-              <input id="pname" [(ngModel)]="newName" placeholder="e.g. Hardcore Overdose" [disabled]="busy()" (keydown.enter)="create()" />
-              <button type="button" class="btn btn-primary" (click)="create()" [disabled]="busy()">Create</button>
+        <div class="search-box">
+          <div class="section-head">
+            <h2>{{ listMode() ? 'Import by Discogs list' : 'Find compilation on Discogs' }}</h2>
+            <button type="button" class="btn btn-sm dots-btn" (click)="listMode.set(!listMode())" [title]="listMode() ? 'Back to search' : 'Import by Discogs list ID'">
+              {{ listMode() ? 'Back' : '···' }}
+            </button>
+          </div>
+
+          @if (listMode()) {
+            <div class="discogs-card">
+              <div class="discogs-card-head">
+                <div class="control">
+                  <input [(ngModel)]="listId" placeholder="Discogs list ID or URL" [disabled]="busy()" (keydown.enter)="createWithList()" />
+                  <button type="button" class="btn btn-primary" (click)="createWithList()" [disabled]="busy() || !newName.trim() || !listId.trim()">Import list</button>
+                </div>
+                <p class="help">Enter a playlist name on the right and paste a Discogs list ID. One volume will be created per release.</p>
+              </div>
             </div>
+          } @else {
+            <div class="discogs-card">
+              <div class="discogs-card-head">
+                @if (activeSeries()) {
+                  <div class="series-bar">
+                    <div class="series-title"><span>Serie:</span> {{ activeSeries() }}</div>
+                    <button type="button" class="btn btn-sm" (click)="clearSeries()" [disabled]="searching()">&larr; Search</button>
+                  </div>
+                } @else {
+                  <div class="control">
+                    <input [(ngModel)]="searchQuery" placeholder="e.g. Thunderdome, Hardcore Overdose..." [disabled]="busy() || searching()" (keydown.enter)="searchDiscogs()" />
+                    <button type="button" class="btn" (click)="searchDiscogs()" [disabled]="busy() || searching() || !searchQuery.trim()">
+                      {{ searching() ? 'Searching…' : 'Search' }}
+                    </button>
+                  </div>
+                  <p class="help">Search releases on Discogs to build your playlist volumes in order.</p>
+                }
+
+                @if (searchError()) {
+                  <p class="status error">{{ searchError() }}</p>
+                }
+              </div>
+
+              @if (searchResults().length > 0) {
+                <div class="results">
+                  @for (r of searchResults(); track r.id) {
+                    <div class="card">
+                      @if (r.thumb) {
+                        <img class="thumb" [src]="r.thumb" alt="" />
+                      } @else {
+                        <div class="thumb empty"></div>
+                      }
+                      <div class="info">
+                        <div class="t" [title]="r.title">{{ r.title }}</div>
+                        <div class="m">
+                          @if (r.year) { <span>{{ r.year }}</span> }
+                          @if (r.format?.length) { <span> &middot; {{ r.format.join(', ') }}</span> }
+                        </div>
+                      </div>
+                      <div class="actions">
+                        <button type="button" class="btn btn-sm" (click)="addSelectedRelease(r)" [disabled]="isSelected(r.id)">
+                          {{ isSelected(r.id) ? 'Added' : '+ Add' }}
+                        </button>
+                        @if (!activeSeries()) {
+                          <button type="button" class="btn btn-sm" (click)="findSeries(r)" [disabled]="searching()" title="Search related volumes of this compilation">
+                            Series
+                          </button>
+                        }
+                      </div>
+                    </div>
+                  }
+                </div>
+                @if (searchPages() > 1) {
+                  <div class="discogs-card-foot">
+                    <button type="button" class="btn btn-sm" (click)="goToSearchPage(-1)" [disabled]="searching() || searchPage() <= 1">&lsaquo; Prev</button>
+                    <span>Page {{ searchPage() }} / {{ searchPages() }}</span>
+                    <button type="button" class="btn btn-sm" (click)="goToSearchPage(1)" [disabled]="searching() || searchPage() >= searchPages()">Next &rsaquo;</button>
+                  </div>
+                }
+              }
+            </div>
+          }
+        </div>
+      </div>
+
+      <!-- panel derecho: vista previa 3D si no hay seleccion, o cola de volumenes si los hay -->
+      @if (selectedReleases().length === 0) {
+        <div class="paper preview">
+          <div class="preview-name">
+            <input [(ngModel)]="newName" placeholder="Playlist name *" [disabled]="busy()" (keydown.enter)="listMode() ? createWithList() : create()" />
             <p class="help">
-              @if (driveFolder()) { Created in your Drive folder "{{ driveFolder() }}" } @else { Created in the root of your Drive (pick a folder with Add from Google) }
-              with a Releases sheet and one volume.
+              @if (driveFolder()) { Folder: "{{ driveFolder() }}" } @else { Created in Drive root }
             </p>
           </div>
-        </div>
-      </div>
-      <!-- caja vacia que ensena el nombre segun lo escribes -->
-      <div class="paper preview">
-        <div class="stage">
-          <div class="case">
-            <div class="edge t"></div><div class="edge b"></div><div class="edge l"></div><div class="edge r"></div>
-            <div class="front">
-              <div class="hinge"></div>
-              <div class="case-name" [class.empty]="!newName.trim()">{{ newName.trim() || 'Untitled playlist' }}</div>
-              <div class="case-foot"><span>Vol. 1</span><span>No cover yet</span></div>
+          <div class="stage">
+            <div class="case">
+              <div class="edge t"></div><div class="edge b"></div><div class="edge l"></div><div class="edge r"></div>
+              <div class="front">
+                <div class="hinge"></div>
+                <div class="case-name" [class.empty]="!newName.trim()">{{ newName.trim() || 'Untitled playlist' }}</div>
+                <div class="case-foot"><span>Vol. 1</span><span>No cover yet</span></div>
+              </div>
             </div>
+            <div class="floor"></div>
           </div>
-          <div class="floor"></div>
         </div>
-      </div>
+      } @else {
+        <div class="paper queue">
+          <div class="queue-head">
+            <div class="queue-title-wrap">
+              <input [(ngModel)]="newName" placeholder="Playlist name *" [disabled]="busy()" (keydown.enter)="createWithReleases()" />
+              <div class="sub">
+                {{ selectedReleases().length }} {{ selectedReleases().length === 1 ? 'volume' : 'volumes' }}
+                @if (driveFolder()) { · Folder: "{{ driveFolder() }}" }
+              </div>
+            </div>
+            <button type="button" class="btn btn-sm" (click)="selectedReleases.set([])">Clear</button>
+          </div>
+          <div class="queue-rows">
+            @for (r of selectedReleases(); track r.id; let idx = $index) {
+              <div class="q-row">
+                <span class="v">V {{ idx + 1 }}</span>
+                @if (r.thumb) {
+                  <img class="thumb" [src]="r.thumb" alt="" />
+                }
+                <div class="name" [title]="r.title">{{ r.title }}</div>
+                <div class="btns">
+                  <button type="button" class="btn btn-sm btn-icon" (click)="askOpenDiscogs(r)" title="Open on Discogs">
+                    <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M9 3h4v4M13 3L7 9M12 9v4H3V4h4" />
+                    </svg>
+                  </button>
+                  <button type="button" class="btn btn-sm" (click)="moveRelease(idx, -1)" [disabled]="idx === 0" title="Move up">&uarr;</button>
+                  <button type="button" class="btn btn-sm" (click)="moveRelease(idx, 1)" [disabled]="idx === selectedReleases().length - 1" title="Move down">&darr;</button>
+                  <button type="button" class="btn btn-sm" (click)="removeSelectedRelease(idx)" title="Remove">&times;</button>
+                </div>
+              </div>
+            }
+          </div>
+          <div class="queue-foot">
+            <button type="button" class="btn btn-primary" style="width: 100%" (click)="createWithReleases()" [disabled]="busy() || !newName.trim()">
+              Create & import ({{ selectedReleases().length }} vols)
+            </button>
+          </div>
+        </div>
+      }
     </div>
   } @else {
-    <!-- modo B: rellenar volumenes -->
+    <!-- modo B: playlist existente -->
     <div class="halves">
       <div class="col fill">
         <div class="head">
-          <div class="title">Fill the volumes</div>
-          <div class="sub">Import a whole Discogs list, or create empty volumes and import one release into each.</div>
-        </div>
-        <div class="options">
-          <div class="option">
-            <div class="o-title">Import a Discogs list</div>
-            <p class="help">One volume per release in the list. Replaces the current volumes.</p>
-            <div class="control">
-              <input class="list-id" [(ngModel)]="listId" placeholder="List ID" [disabled]="busy()" (keydown.enter)="importList()" />
-              <button type="button" class="btn btn-primary" (click)="importList()" [disabled]="busy()">Import list</button>
-            </div>
-          </div>
-          <div class="or"><span>OR</span></div>
-          <div class="option">
-            <div class="o-title">Set up volumes</div>
-            <p class="help">Creates empty volumes V 1..N with headers; then import a release into each one.</p>
-            <p class="help strong">Use a Discogs <b>release</b> ID (discogs.com/release/…), not a master ID (discogs.com/master/…).</p>
-            <div class="control">
-              <input class="count" type="number" min="1" [(ngModel)]="volumeCount" [disabled]="busy()" />
-              <button type="button" class="btn" (click)="setup()" [disabled]="busy()">Set up</button>
-            </div>
-          </div>
+          <div class="title">Import activity</div>
+          <div class="sub">Use &middot;&middot;&middot; on any volume to import a release, or + to add a volume.</div>
         </div>
         <div class="activity">
           <div class="a-head">
@@ -78,25 +176,51 @@
           }
         </div>
       </div>
-      <div class="paper volumes">
-        <div class="head split">
+      <div class="paper queue">
+        <div class="queue-head">
           <div>
             <div class="title">Volumes</div>
             <div class="sub">{{ volumes().length }} volumes · {{ totalTracks() }} tracks</div>
           </div>
           <button type="button" class="btn" (click)="openInDrive()" [disabled]="!sheetUrl()">Open in Drive</button>
         </div>
-        <div class="rows">
+        <div class="queue-rows">
           @for (v of volumes(); track v.title) {
-            <div class="v-row">
-              <span class="v">{{ v.title }}</span>
-              <span class="name">
-                @if (v.album) { {{ v.album }} <span class="n">{{ v.tracks.length }} tracks</span> } @else { <span class="n">Empty</span> }
-              </span>
-              <input [(ngModel)]="releaseIds[v.title]" placeholder="Release ID" [disabled]="busy()" (keydown.enter)="importRelease(v.title)" />
-              <button type="button" class="btn" (click)="importRelease(v.title)" [disabled]="busy()">Import</button>
+            <div class="q-row-wrap">
+              <div class="q-row">
+                <span class="v">{{ v.title }}</span>
+                <div class="name">
+                  @if (v.album) { {{ v.album }} <span class="n">{{ v.tracks.length }} tracks</span> } @else { <span class="n">Empty</span> }
+                </div>
+                <div class="btns">
+                  <button type="button" class="btn btn-sm" (click)="toggleVolumeEdit(v.title)" [disabled]="busy()" title="Import release">&middot;&middot;&middot;</button>
+                  <button type="button" class="btn btn-sm" (click)="deleteVol(v.title)" [disabled]="busy() || volumes().length <= 1" title="Delete volume">&times;</button>
+                </div>
+              </div>
+              @if (editingVolume() === v.title) {
+                <div class="vol-import-row">
+                  <input [(ngModel)]="releaseIds[v.title]" placeholder="Discogs release ID or URL" [disabled]="busy()" (keydown.enter)="importRelease(v.title)" />
+                  <button type="button" class="btn btn-sm btn-primary" (click)="importRelease(v.title)" [disabled]="busy()">Import</button>
+                </div>
+              }
             </div>
           }
+          <div class="add-vol-row">
+            <button type="button" class="btn btn-sm" (click)="addEmptyVolume()" [disabled]="busy()" title="Add volume">+ Add volume</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  }
+
+  @if (discogsConfirm(); as r) {
+    <div class="modal-scrim" (click)="discogsConfirm.set(null)">
+      <div class="modal" (click)="$event.stopPropagation()">
+        <div class="modal-title">Open on Discogs?</div>
+        <p class="modal-body">Open "{{ r.title }}" in your browser?</p>
+        <div class="modal-actions">
+          <button type="button" class="btn" (click)="discogsConfirm.set(null)">Cancel</button>
+          <button type="button" class="btn btn-primary" (click)="confirmOpenDiscogs()">Open</button>
         </div>
       </div>
     </div>

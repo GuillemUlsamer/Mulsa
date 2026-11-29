@@ -61,6 +61,18 @@
           <button type="button" class="text-btn" (click)="advanced.set(!advanced())">{{ advanced() ? 'Hide advanced' : 'Advanced' }}</button>
         </div>
 
+        <label for="dfolder">Drive folder</label>
+        <div>
+          <div class="control">
+            <input id="dfolder" [value]="driveFolder()" placeholder="Drive root" readonly />
+            <button type="button" class="btn" (click)="pickDriveFolder()" [disabled]="!google()">Choose…</button>
+            @if (driveFolder()) {
+              <button type="button" class="btn" (click)="clearDriveFolder()">Clear</button>
+            }
+          </div>
+          <p class="help">Destination folder in Google Drive when creating new playlists.</p>
+        </div>
+
         @if (advanced()) {
           <label for="creds">credentials.json</label>
           <div>

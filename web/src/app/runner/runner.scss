@@ -47,7 +47,11 @@
 // justify-content: center, el contenido se salia por los dos lados y el disco tapaba el libreto).
 // overflow-y: auto + safe center: si ni apilados caben en alto, se hace scroll en vez de cortarse.
 .idle { flex: 1; display: flex; flex-wrap: wrap; align-items: center; align-content: safe center; justify-content: center; gap: 32px 40px; padding: 32px; min-height: 0; min-width: 0; overflow-y: auto; }
-.tray { position: relative; flex: none; width: min(420px, 100%); aspect-ratio: 1; background: #E3E5E8; border: 1px solid #C9CDD2; transform-origin: 0 0; }
+// Disco y ficha siempre lado a lado mientras el disco mida al menos la mitad (210px): el disco
+// crece hasta 420 (flex-grow) y se encoge con el espacio. El wrap decide con el flex-basis: 210 + 40
+// de hueco + 320 de ficha = 570px; por debajo de eso la ficha baja y el disco vuelve a crecer hasta 420.
+// Si cambias la ficha (.info), el hueco (.idle gap) o el tamano grande, recalcula el 210.
+.tray { position: relative; flex: 1 1 210px; min-width: 0; max-width: 420px; aspect-ratio: 1; background: #E3E5E8; border: 1px solid #C9CDD2; transform-origin: 0 0; }
 .ring { position: absolute; left: 3%; top: 3%; width: 94%; height: 94%; border-radius: 50%; background: #DADDE1; box-shadow: inset 0 1px 3px rgba(31, 36, 46, .18); }
 .notch { position: absolute; top: 42%; width: 4%; height: 16%; background: #D0D3D8; }
 .notch.l { left: 0; border-radius: 0 6px 6px 0; }
@@ -124,3 +128,11 @@
   .summary { margin: 16px 16px 24px; }
   .idle { padding: 24px 16px; }
 }
+
+.modal-scrim { position: fixed; inset: 0; z-index: 80; display: flex; align-items: center; justify-content: center; background: rgba(31, 36, 46, .40); backdrop-filter: blur(4px); }
+.modal { width: min(380px, calc(100vw - 32px)); background: #FFF; border: 1px solid var(--border); border-radius: 2px; padding: 20px 24px; box-shadow: 0 12px 32px rgba(20, 24, 32, .18); }
+.modal-title { font-size: 16px; font-weight: 700; color: var(--text); }
+.modal-body { margin: 8px 0 0; font-size: 13px; line-height: 18px; color: var(--muted); }
+.modal-err { margin: 8px 0 0; font-size: 13px; color: var(--failed); }
+.modal-actions { margin-top: 18px; display: flex; justify-content: flex-end; gap: 8px; }
+.btn-danger { background: var(--failed); border-color: var(--failed); color: #FFF; &:hover { filter: brightness(.92); } }

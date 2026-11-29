@@ -394,6 +394,41 @@ def setup_sheet(spreadsheet, vol_num):
             requests.append({'deleteSheet': {'sheetId': ws.id}})
     spreadsheet.batch_update({'requests': requests})
 
+def add_volume(spreadsheet):
+    existing = [ws.title for ws in spreadsheet.worksheets()]
+    nums = [int(m.group(1)) for t in existing if (m := re.match(r'^V\s+(\d+)$', t))]
+    title = f'V {max(nums, default=0) + 1}'
+    ws = spreadsheet.add_worksheet(title=title, rows=200, cols=26)
+    spreadsheet.values_batch_update({'valueInputOption': 'RAW', 'data': [
+        {'range': f"'{title}'!A1:G1", 'values': [VOLUME_HEADERS]},
+        {'range': f"'{title}'!I1:K1", 'values': [['Album', 'Year', 'CoverURL']]},
+    ]})
+    requests = [_col_width(ws, c, w) for c, w in enumerate(VOLUME_WIDTHS)]
+    requests.append({'updateDimensionProperties': {
+        'range': {'sheetId': ws.id, 'dimension': 'COLUMNS', 'startIndex': 7, 'endIndex': 11},
+        'properties': {'hiddenByUser': True}, 'fields': 'hiddenByUser'}})
+    spreadsheet.batch_update({'requests': requests})
+    return title
+
+def delete_volume(spreadsheet, volume):
+    if volume == RELEASES_SHEET:
+        raise RuntimeError('Cannot delete Releases sheet.')
+    sheets = spreadsheet.worksheets()
+    if len(sheets) <= 1:
+        raise RuntimeError('Cannot delete the only remaining sheet.')
+    spreadsheet.del_worksheet(spreadsheet.worksheet(volume))
+
+def _retry_429(fn, progress=log.line):
+    for attempt in range(4):
+        try:
+            return fn()
+        except gspread.exceptions.APIError as e:
+            if getattr(e.response, 'status_code', None) == 429 and attempt < 3:
+                progress('Google Sheets quota reached, waiting 60s...')
+                time.sleep(62)
+            else:
+                raise
+
 def import_release(spreadsheet, vol_title, release_id, token=''):
     ws = spreadsheet.worksheet(vol_title)
     ws.batch_clear(['A2:G'])
@@ -403,7 +438,6 @@ def import_release(spreadsheet, vol_title, release_id, token=''):
     images = data.get('images') or []
     cover = images[0].get('uri', '') if images else ''
     back = images[1].get('uri', '') if len(images) > 1 else ''
-    ws.update(values=[[album, year, cover, back]], range_name='I1:L1')
 
     rows = []
     cumulative = 0
@@ -419,8 +453,11 @@ def import_release(spreadsheet, vol_title, release_id, token=''):
         # Sheets guarda las horas como fraccion de dia; con formato [h]:mm:ss se ven como duracion
         rows.append([position, ' & '.join(a['name'] for a in artists), track.get('title', ''),
                      seconds / 86400, cumulative / 86400, False, ''])
+    updates = [{'range': 'I1:L1', 'values': [[album, year, cover, back]]}]
     if rows:
-        ws.update(values=rows, range_name=f'A2:G{len(rows) + 1}')
+        updates.append({'range': f'A2:G{len(rows) + 1}', 'values': rows})
+    ws.batch_update(updates)
+    if rows:
         spreadsheet.batch_update({'requests': [
             {'repeatCell': {'range': _grid(ws, 1, len(rows) + 1, 3, 5),
                             'cell': {'userEnteredFormat': {'numberFormat': {'type': 'TIME', 'pattern': '[h]:mm:ss'}}},
@@ -446,15 +483,20 @@ def _append_release(spreadsheet, album, year, cover):
         'range': {'sheetId': ws.id, 'dimension': 'ROWS', 'startIndex': row - 1, 'endIndex': row},
         'properties': {'pixelSize': 180}, 'fields': 'pixelSize'}}]})
 
+def import_releases(spreadsheet, release_ids, token='', progress=log.line):
+    if not release_ids:
+        raise RuntimeError('No releases provided.')
+    _retry_429(lambda: setup_sheet(spreadsheet, len(release_ids)), progress)
+    for i, r_id in enumerate(release_ids, start=1):
+        progress(f'Importing release {i}/{len(release_ids)}...')
+        _retry_429(lambda r_id=r_id, i=i: import_release(spreadsheet, f'V {i}', r_id, token), progress)
+
 def import_list(spreadsheet, list_id, token='', progress=log.line):
     data = discogs.list_items(list_id, token)
-    items = [it for it in data.get('items', []) if it.get('type') == 'release']
+    items = [it['id'] for it in data.get('items', []) if it.get('type') == 'release']
     if not items:
         raise RuntimeError('The list has no releases.')
-    setup_sheet(spreadsheet, len(items))
-    for i, item in enumerate(items, start=1):
-        progress(f'Importing release {i}/{len(items)}...')
-        import_release(spreadsheet, f'V {i}', item['id'], token)
+    import_releases(spreadsheet, items, token, progress)
 
 # Detalle de una playlist para la ficha: temas por volumen, marcadas, descargadas y
 # contraportada. Lee todos los volumenes, asi que solo se pide para el disco seleccionado.

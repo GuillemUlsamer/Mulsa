@@ -17,24 +17,24 @@
     // de Mulsa (WebView2 bloquea sus cookies), asi que se abre en el navegador del sistema.
     const msg = document.getElementById('msg');
     const FOLDER = 'application/vnd.google-apps.folder';
+    const folderOnly = new URLSearchParams(location.search).get('mode') === 'folder';
 
     async function main() {
       const cfg = await (await fetch('/api/auth/google/picker')).json();
       if (!cfg.token) { msg.textContent = 'Sign in with Google in Mulsa settings first.'; return; }
       gapi.load('picker', () => {
-        const view = new google.picker.DocsView(google.picker.ViewId.SPREADSHEETS)
-          .setIncludeFolders(true)
-          .setSelectFolderEnabled(true);
-        new google.picker.PickerBuilder()
+        const view = folderOnly
+          ? new google.picker.DocsView(google.picker.ViewId.FOLDERS).setSelectFolderEnabled(true).setMimeTypes(FOLDER)
+          : new google.picker.DocsView(google.picker.ViewId.SPREADSHEETS).setIncludeFolders(true).setSelectFolderEnabled(true);
+        const builder = new google.picker.PickerBuilder()
           .setOAuthToken(cfg.token)
           .setDeveloperKey(cfg.api_key)
           .setAppId(cfg.app_id)
           .setOrigin(location.origin)
-          .enableFeature(google.picker.Feature.MULTISELECT_ENABLED)
           .addView(view)
-          .setCallback(onPick)
-          .build()
-          .setVisible(true);
+          .setCallback(onPick);
+        if (!folderOnly) builder.enableFeature(google.picker.Feature.MULTISELECT_ENABLED);
+        builder.build().setVisible(true);
       });
     }
 

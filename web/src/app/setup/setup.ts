@@ -1,7 +1,7 @@
 import { Component, OnInit, OnDestroy, computed, inject, input, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Subscription } from 'rxjs';
-import { Api, PlaylistInfo } from '../api';
+import { Api, PlaylistInfo, DiscogsSearchResult } from '../api';
 import { Page } from '../page/page';
 
 interface ImportRow {
@@ -28,6 +28,16 @@ export class Setup implements OnInit, OnDestroy {
   newName = '';
   listId = '';
   volumeCount = 1;
+  searchQuery = '';
+  searching = signal(false);
+  searchError = signal('');
+  activeSeries = signal('');
+  seriesReleaseId = signal<number | null>(null);
+  searchPage = signal(1);
+  searchPages = signal(1);
+  searchResults = signal<DiscogsSearchResult[]>([]);
+  selectedReleases = signal<DiscogsSearchResult[]>([]);
+  discogsConfirm = signal<DiscogsSearchResult | null>(null);
   releaseIds: Record<string, string> = {};
   info = signal<PlaylistInfo | null>(null);
   volumes = computed(() => this.info()?.volumes ?? []);
@@ -37,6 +47,8 @@ export class Setup implements OnInit, OnDestroy {
   status = signal('');
   error = signal(false);
   busy = signal(false);
+  listMode = signal(false);
+  editingVolume = signal<string | null>(null);
   imports = signal<ImportRow[]>([]);
   progress = signal<{ done: number; total: number; pct: number } | null>(null);
   activityTitle = computed(() => {
@@ -47,8 +59,18 @@ export class Setup implements OnInit, OnDestroy {
   });
 
   ngOnInit() {
-    if (this.name()) this.loadVolumes();
-    else this.api.settings().subscribe(s => this.driveFolder.set(s.drive_folder));
+    if (this.name()) {
+      this.loadVolumes();
+      const auto = history.state?.autoImport;
+      const autoList = history.state?.autoImportList;
+      if (auto && Array.isArray(auto) && auto.length > 0) {
+        this.startImport(this.api.importReleases(this.name()!, auto));
+      } else if (autoList) {
+        this.startImport(this.api.importList(this.name()!, autoList));
+      }
+    } else {
+      this.api.settings().subscribe(s => this.driveFolder.set(s.drive_folder));
+    }
   }
 
   ngOnDestroy() {
@@ -81,6 +103,196 @@ export class Setup implements OnInit, OnDestroy {
       next: () => { this.api.playlistsStale.set(true); this.api.go(['/setup', name]); },
       error: e => this.fail(e),
     });
+  }
+
+  isSelected(id: number): boolean {
+    return this.selectedReleases().some(r => r.id === id);
+  }
+
+  searchDiscogs(page = 1) {
+    const q = this.searchQuery.trim();
+    if (!q || this.searching() || this.busy()) return;
+    this.activeSeries.set('');
+    this.seriesReleaseId.set(null);
+    this.searching.set(true);
+    this.searchError.set('');
+    this.api.discogsSearch(q, 'release', page).subscribe({
+      next: res => {
+        this.searching.set(false);
+        this.searchPage.set(res.page ?? page);
+        this.searchPages.set(res.pages ?? 1);
+        this.searchResults.set(res.results ?? []);
+        if (!res.results?.length) {
+          this.searchError.set('No releases found for this search.');
+        }
+      },
+      error: e => {
+        this.searching.set(false);
+        this.searchError.set(e?.error?.detail ?? 'Error searching Discogs');
+      }
+    });
+  }
+
+  cleanCompilationTitle(raw: string): string {
+    let s = raw.replace(/^(Various|Various Artists)\s*[-–—:]\s*/i, '').trim();
+    s = s.replace(/\s*[-–—:]?\s+(?:(?:Vol(?:\.|ume)?|Chapter|Part|Pt\.?|#)\s*)?(?:[0-9]+|[IVXLCDM]+)$/i, '').trim();
+    return s || raw;
+  }
+
+  addSelectedRelease(r: DiscogsSearchResult) {
+    if (this.isSelected(r.id)) return;
+    if (r.is_master) {
+      this.api.discogsMaster(r.id).subscribe({
+        next: res => {
+          if (!this.isSelected(res.id)) {
+            this.pushSelectedRelease({ ...r, id: res.id, is_master: false });
+          }
+        },
+        error: e => this.searchError.set(e?.error?.detail ?? 'Could not resolve master release'),
+      });
+      return;
+    }
+    this.pushSelectedRelease(r);
+  }
+
+  private pushSelectedRelease(r: DiscogsSearchResult) {
+    if (!this.newName.trim()) {
+      this.newName = this.activeSeries() || this.cleanCompilationTitle(r.title);
+    }
+    this.selectedReleases.update(list => [...list, r]);
+  }
+
+  askOpenDiscogs(r: DiscogsSearchResult) {
+    this.discogsConfirm.set(r);
+  }
+
+  confirmOpenDiscogs() {
+    const r = this.discogsConfirm();
+    if (!r) return;
+    this.discogsConfirm.set(null);
+    this.api.openUrl(`https://www.discogs.com/release/${r.id}`).subscribe();
+  }
+
+  removeSelectedRelease(index: number) {
+    this.selectedReleases.update(list => list.filter((_, i) => i !== index));
+  }
+
+  moveRelease(index: number, delta: number) {
+    const list = [...this.selectedReleases()];
+    const target = index + delta;
+    if (target < 0 || target >= list.length) return;
+    const temp = list[index];
+    list[index] = list[target];
+    list[target] = temp;
+    this.selectedReleases.set(list);
+  }
+
+  findSeries(r: DiscogsSearchResult, page = 1) {
+    if (this.searching() || this.busy()) return;
+    this.searching.set(true);
+    this.searchError.set('');
+    this.seriesReleaseId.set(r.id);
+    this.api.discogsSeries(r.id, page).subscribe({
+      next: res => {
+        this.searching.set(false);
+        this.activeSeries.set(res.series || this.cleanCompilationTitle(r.title));
+        this.searchPage.set(res.page ?? page);
+        this.searchPages.set(res.pages ?? 1);
+        this.searchResults.set(res.results ?? []);
+        if (!res.results?.length) {
+          this.searchError.set('No releases found for this series.');
+        }
+      },
+      error: e => {
+        this.searching.set(false);
+        this.searchError.set(e?.error?.detail ?? 'Error searching Discogs series');
+      }
+    });
+  }
+
+  goToSearchPage(delta: number) {
+    const next = this.searchPage() + delta;
+    if (next < 1 || next > this.searchPages() || this.searching()) return;
+    const sid = this.seriesReleaseId();
+    if (sid !== null) {
+      this.findSeries({ id: sid } as DiscogsSearchResult, next);
+    } else {
+      this.searchDiscogs(next);
+    }
+  }
+
+  clearSeries() {
+    this.activeSeries.set('');
+    this.seriesReleaseId.set(null);
+    if (this.searchQuery.trim()) {
+      this.searchDiscogs(1);
+    } else {
+      this.searchResults.set([]);
+      this.searchPage.set(1);
+      this.searchPages.set(1);
+      this.searchError.set('');
+    }
+  }
+
+  createWithReleases() {
+    const name = this.newName.trim();
+    const releases = this.selectedReleases();
+    if (!name || releases.length === 0 || this.busy()) return;
+    this.busy.set(true);
+    this.error.set(false);
+    this.status.set('Creating playlist...');
+    this.api.newPlaylist(name, releases.length).subscribe({
+      next: () => {
+        this.api.playlistsStale.set(true);
+        this.api.go(['/setup', name], { autoImport: releases.map(r => r.id) });
+      },
+      error: e => this.fail(e),
+    });
+  }
+
+  createWithList() {
+    const name = this.newName.trim();
+    const id = this.listId.trim().match(/(\d+)/)?.[1];
+    if (!name || !id || this.busy()) return;
+    this.busy.set(true);
+    this.error.set(false);
+    this.status.set('Creating playlist...');
+    this.api.newPlaylist(name, 1).subscribe({
+      next: () => {
+        this.api.playlistsStale.set(true);
+        this.api.go(['/setup', name], { autoImportList: id });
+      },
+      error: e => this.fail(e),
+    });
+  }
+
+  addEmptyVolume() {
+    if (this.busy()) return;
+    this.busy.set(true);
+    this.error.set(false);
+    this.api.addVolume(this.name()!).subscribe({
+      next: () => { this.busy.set(false); this.api.playlistsStale.set(true); this.loadVolumes(); },
+      error: e => this.fail(e),
+    });
+  }
+
+  deleteVol(volume: string) {
+    if (this.busy()) return;
+    this.busy.set(true);
+    this.error.set(false);
+    this.api.deleteVolume(this.name()!, volume).subscribe({
+      next: () => {
+        if (this.editingVolume() === volume) this.editingVolume.set(null);
+        this.busy.set(false);
+        this.api.playlistsStale.set(true);
+        this.loadVolumes();
+      },
+      error: e => this.fail(e),
+    });
+  }
+
+  toggleVolumeEdit(volume: string) {
+    this.editingVolume.update(v => v === volume ? null : volume);
   }
 
   setup() {

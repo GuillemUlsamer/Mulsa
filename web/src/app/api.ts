@@ -45,6 +45,15 @@ export interface LogEvent {
     tag: string | null;
 }
 
+export interface DiscogsSearchResult {
+    id: number;
+    title: string;
+    year: string;
+    thumb: string;
+    format: string[];
+    is_master?: boolean;
+}
+
 @Injectable({ providedIn: 'root' })
 export class Api {
     private http = inject(HttpClient);
@@ -122,8 +131,26 @@ export class Api {
     setupPlaylist(name: string, volumes: number) {
         return this.http.post(`${this.base}/playlists/${encodeURIComponent(name)}/setup`, { volumes });
     }
+    addVolume(name: string) {
+        return this.http.post<{volume: string}>(`${this.base}/playlists/${encodeURIComponent(name)}/volumes/add`, {});
+    }
+    deleteVolume(name: string, volume: string) {
+        return this.http.delete(`${this.base}/playlists/${encodeURIComponent(name)}/volumes/${encodeURIComponent(volume)}`);
+    }
     importList(name: string, list_id: string) {
         return this.http.post(`${this.base}/playlists/${encodeURIComponent(name)}/import-list`, { list_id });
+    }
+    importReleases(name: string, release_ids: (string | number)[]) {
+        return this.http.post(`${this.base}/playlists/${encodeURIComponent(name)}/import-releases`, { release_ids });
+    }
+    discogsSearch(query: string, type = 'release', page = 1) {
+        return this.http.get<{results: DiscogsSearchResult[], page: number, pages: number}>(`${this.base}/discogs/search`, { params: { q: query, type, page } });
+    }
+    discogsSeries(releaseId: number, page = 1) {
+        return this.http.get<{series: string, results: DiscogsSearchResult[], page: number, pages: number}>(`${this.base}/discogs/series/${releaseId}`, { params: { page } });
+    }
+    discogsMaster(masterId: number) {
+        return this.http.get<{id: number}>(`${this.base}/discogs/master/${masterId}`);
     }
     importRelease(name: string, volume: string, release_id: string) {
         return this.http.post(`${this.base}/playlists/${encodeURIComponent(name)}/import-release`, { volume, release_id });
@@ -131,8 +158,11 @@ export class Api {
     openUrl(url: string) {
         return this.http.post(`${this.base}/open-url`, { url });
     }
-    openPicker(origin: string) {
-        return this.http.post(`${this.base}/picker/open`, { origin });
+    openPicker(origin: string, mode?: 'folder') {
+        return this.http.post(`${this.base}/picker/open`, mode ? { origin, mode } : { origin });
+    }
+    clearDriveFolder() {
+        return this.http.delete(`${this.base}/settings/drive-folder`);
     }
     googleLogin(){ 
         return this.http.post(`${this.base}/auth/google`, {}); 
