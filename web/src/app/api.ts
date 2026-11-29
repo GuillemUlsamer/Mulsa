@@ -95,8 +95,8 @@ export class Api {
     saveSettings(body: Omit<Settings, 'configured' | 'drive_folder'> & {soulseek_password: string}) {
         return this.http.post(`${this.base}/settings`, body);
     }
-    run(name: string){
-        return this.http.post(`${this.base}/run/${encodeURIComponent(name)}`, null);
+    run(name: string, format: 'mp3' | 'flac' = 'mp3', quality: 'normal' | 'high' = 'normal'){
+        return this.http.post(`${this.base}/run/${encodeURIComponent(name)}`, { format, quality });
     }
     stop(){
         return this.http.post(`${this.base}/stop`, null);

@@ -534,7 +534,7 @@ def parse_duration(duration_val):
     except ValueError: pass
     return 0
 
-def process_playlist(source, base_download_dir):
+def process_playlist(source, base_download_dir, audio_format='mp3', quality='normal'):
     spreadsheet_name = source.name
 
     # 1. Creo la carpeta de descargas si no existe
@@ -582,24 +582,25 @@ def process_playlist(source, base_download_dir):
             safe_filename = sanitize_filename(filename)
             
             file_path = os.path.join(base_download_dir, safe_filename)
-            mp3_path = file_path + ".mp3"
 
             # Si esta checkeada y no esta descargada, la descargo
             if is_checked and "Downloaded" not in status:
                 exp_seconds = parse_duration(duration_str)
                 # Pongo el trabajo (descargar una cancion) en la cola del pool de threads
                 jobs.append(pool.submit(download_row, source, vol_title, row_num, artist, title, file_path, exp_seconds, album_hint,
-                                        album_name, album_year, track_no, cover_bytes, review))
+                                        album_name, album_year, track_no, cover_bytes, review, audio_format, quality))
                 
             # Si no esta checkeada pero esta descargada, la borro
             elif not is_checked and "Downloaded" in status and "Deleting" not in status:
                 log.song((vol_title, row_num), f"[{vol_title}] {filename}")
-                if os.path.exists(mp3_path):
-                    try:
-                        os.remove(mp3_path)
-                        log.status("Deleted", "done")
-                    except Exception as e:
-                        log.status(f"Del Error: {e}", "error")
+                for ext in ('.mp3', '.flac'):
+                    p = file_path + ext
+                    if os.path.exists(p):
+                        try:
+                            os.remove(p)
+                            log.status("Deleted", "done")
+                        except Exception as e:
+                            log.status(f"Del Error: {e}", "error")
                 
                 source.set_status(vol_title, row_num, "")
 
@@ -618,14 +619,15 @@ def process_playlist(source, base_download_dir):
 
 
 def download_row(source, vol_title, row_num, artist, title, file_path, exp_seconds, album_hint,
-                 album_name, album_year, track_no, cover_bytes, review):
+                 album_name, album_year, track_no, cover_bytes, review, audio_format='mp3', quality='normal'):
     check_stop()
     filename = f"{artist} - {title}"
     log.song((vol_title, row_num), f"[{vol_title}] {filename}")
     source.set_status(vol_title, row_num, "Downloading...")
 
     try:
-        final_path, note = download_track(artist, title, file_path, expected_duration_sec=exp_seconds, tolerance=60, album_hint=album_hint)
+        final_path, note = download_track(artist, title, file_path, expected_duration_sec=exp_seconds, tolerance=60,
+                                          album_hint=album_hint, audio_format=audio_format, quality=quality)
     except SystemExit:
         source.set_status(vol_title, row_num, "")
         raise

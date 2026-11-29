@@ -88,6 +88,25 @@
               <div class="p-row"><span class="p-label">Downloaded</span><span class="p-val">{{ info() ? info()!.downloaded + ' / ' + info()!.marked : '–' }}</span></div>
               <div class="p-bar"><div [style.width.%]="info()?.marked ? (info()!.downloaded / info()!.marked) * 100 : 0"></div></div>
             </div>
+            <div class="p-opts">
+              <div class="p-opt">
+                <span class="p-label">Format</span>
+                <div class="seg">
+                  <button type="button" class="seg-btn" [class.active]="format() === 'mp3'" (click)="format.set('mp3')">MP3</button>
+                  <button type="button" class="seg-btn" [class.active]="format() === 'flac'" (click)="format.set('flac')">FLAC</button>
+                </div>
+              </div>
+              <div class="p-opt">
+                <span class="p-label">Quality</span>
+                <div class="seg">
+                  <button type="button" class="seg-btn" [class.active]="quality() === 'normal'" (click)="quality.set('normal')">Normal</button>
+                  <button type="button" class="seg-btn" [class.active]="quality() === 'high'" (click)="quality.set('high')">High</button>
+                </div>
+              </div>
+              @if (quality() === 'high') {
+                <p class="p-warn">High quality prioritizes the best available source and will use more disk space.</p>
+              }
+            </div>
             <div class="p-actions"><button class="btn btn-primary" (click)="run()">Run</button></div>
           </div>
         </div>

@@ -45,6 +45,8 @@ export class Runner implements OnInit, OnDestroy {
   // null = seguir al volumen que se esta procesando
   picked = signal<string | null>(null);
   windowStart = signal(0);
+  format = signal<'mp3' | 'flac'>('mp3');
+  quality = signal<'normal' | 'high'>('normal');
 
   private list = viewChild<ElementRef<HTMLElement>>('list');
   private booklet = viewChild<ElementRef<HTMLElement>>('booklet');
@@ -145,7 +147,7 @@ export class Runner implements OnInit, OnDestroy {
     this.summary.set('');
     this.stoppedByUser = false;
     this.picked.set(null);
-    this.api.run(this.name()).subscribe(() => {
+    this.api.run(this.name(), this.format(), this.quality()).subscribe(() => {
       this.api.running.set(true);
       this.runState.set('running');
     });

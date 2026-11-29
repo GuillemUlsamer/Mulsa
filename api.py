@@ -5,7 +5,7 @@ import threading
 import sys
 import webbrowser
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Body
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import StreamingResponse, Response
 from pathlib import Path
@@ -128,11 +128,17 @@ def _client():
 _run_thread = None
 
 @api.post("/run/{name}")
-def run(name: str):
+def run(name: str, body: dict | None = Body(default=None)):
     global _run_thread
     if _run_thread and _run_thread.is_alive():
         raise HTTPException(409, "already running")
-    _run_thread = threading.Thread(target=manager.run_manager, args=(name,), daemon=True)
+    fmt = (body or {}).get("format", "mp3")
+    quality = (body or {}).get("quality", "normal")
+    if fmt not in ("mp3", "flac"):
+        raise HTTPException(400, "invalid format")
+    if quality not in ("normal", "high"):
+        raise HTTPException(400, "invalid quality")
+    _run_thread = threading.Thread(target=manager.run_manager, args=(name, fmt, quality), daemon=True)
     _run_thread.start()
     return {"status": "started"}
 

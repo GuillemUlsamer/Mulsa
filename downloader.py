@@ -7,7 +7,7 @@ from slskd_client import slskd_search, slskd_download, QUEUE_WAIT_SEC, LONG_QUEU
 
 MAX_DOWNLOAD_TRIES = 6  
 
-def download_track(artist, title, output_path, expected_duration_sec=0, tolerance=60, album_hint=None):
+def download_track(artist, title, output_path, expected_duration_sec=0, tolerance=60, album_hint=None, audio_format='mp3', quality='normal'):
     search_artist = strip_discogs_suffix(artist)
     exp_sec_int = int(expected_duration_sec)
     duration_fmt = f"{exp_sec_int//60}:{exp_sec_int%60:02d}"
@@ -57,7 +57,8 @@ def download_track(artist, title, output_path, expected_duration_sec=0, toleranc
             strict = attempt['source'] not in ('Soulseek (Exact)', 'Soulseek (Loose)')
             candidates, desperate = score_candidates(responses, search_artist, title, expected_duration_sec, tolerance,
                                                      strict=strict, album_hint=album_hint,
-                                                     skip_remix_check=(attempt['source'] == 'Soulseek (Album)'))
+                                                     skip_remix_check=(attempt['source'] == 'Soulseek (Album)'),
+                                                     audio_format=audio_format, quality=quality)
             last_resort += desperate
             log.detail(f"{len(responses)} users, {len(candidates)} viable")
 
@@ -76,7 +77,7 @@ def download_track(artist, title, output_path, expected_duration_sec=0, toleranc
             dur = int(c['duration'] or 0)
             log.status(f"Downloading '{c['title']}' ({dur//60}:{dur%60:02d}, {c['bitrate'] or '?'}kbps) from {c['username']}", "downloading")
             try:
-                final_file = slskd_download(c, output_path, queue_wait_sec=queue_wait)
+                final_file = slskd_download(c, output_path, queue_wait_sec=queue_wait, audio_format=audio_format)
             except requests.ConnectionError:
                 raise SystemExit("Lost connection to slskd.")
             except requests.RequestException as e:

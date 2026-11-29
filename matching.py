@@ -94,7 +94,8 @@ def context_terms(search_artist, album_hint=None):
             terms.append(no_digits)
     return [t for t in terms if len(t) >= 3]
 
-def score_candidates(responses, search_artist, title, expected_duration_sec=0, tolerance=60, strict=False, album_hint=None, skip_remix_check=False):
+def score_candidates(responses, search_artist, title, expected_duration_sec=0, tolerance=60, strict=False, album_hint=None, skip_remix_check=False, audio_format='mp3', quality='normal'):
+    allowed_exts = ('.flac',) if audio_format == 'flac' else AUDIO_EXTS
     specific_remix = None
     remix_match = re.search(r'\(([^)]*(?:Remix|Mix|Edit|Bootleg)[^)]*)\)', title, re.IGNORECASE)
     if remix_match:
@@ -112,7 +113,7 @@ def score_candidates(responses, search_artist, title, expected_duration_sec=0, t
                 rejected['locked'] += 1
                 continue
             ext = os.path.splitext(f['filename'])[1].lower()
-            if ext not in AUDIO_EXTS:
+            if ext not in allowed_exts:
                 rejected[f'format {ext}'] += 1
                 continue
 
@@ -206,12 +207,12 @@ def score_candidates(responses, search_artist, title, expected_duration_sec=0, t
             if strong_match:
                 penalty -= 20
 
-            # mirar la calidad del archivo 
+            # mirar la calidad del archivo
             bitrate = f.get('bitRate') or 0
             low_quality = False
             desperate = False
             if ext == '.flac':
-                penalty += 5
+                penalty += -15 if quality == 'high' else 5
             else:
                 is_vbr = f.get('isVariableBitRate', False)
                 if bitrate and bitrate < MIN_BITRATE and not (is_vbr and bitrate >= 220):
@@ -225,7 +226,7 @@ def score_candidates(responses, search_artist, title, expected_duration_sec=0, t
                 if not bitrate:
                     penalty += 25
                 elif bitrate < 320:
-                    penalty += 10
+                    penalty += 25 if quality == 'high' else 10
             if not resp.get('hasFreeUploadSlot', True):
                 penalty += 30
             penalty += min(resp.get('queueLength', 0), 50)
@@ -258,7 +259,10 @@ def score_candidates(responses, search_artist, title, expected_duration_sec=0, t
                 continue
             seen.add(key)
             unique.append(c)
-        unique.sort(key=lambda c: (c['score'], -c['bitrate'], -c['upload_speed']))
+        if quality == 'high':
+            unique.sort(key=lambda c: (c['score'], 0 if c['ext'] == '.flac' else 1, -c['bitrate'], -c['upload_speed']))
+        else:
+            unique.sort(key=lambda c: (c['score'], -c['bitrate'], -c['upload_speed']))
         return unique
 
     viable = dedupe_sort(viable)

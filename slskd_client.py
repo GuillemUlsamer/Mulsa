@@ -248,17 +248,17 @@ def slskd_search(query, wait_sec=SEARCH_WAIT_SEC):
     SESSION.delete(f"{slskd_url()}/searches/{search_id}", headers=slskd_headers(), timeout=10)
     return responses
 
-def slskd_download(candidate, output_path, wait_sec=DOWNLOAD_WAIT_SEC, queue_wait_sec=QUEUE_WAIT_SEC):
+def slskd_download(candidate, output_path, wait_sec=DOWNLOAD_WAIT_SEC, queue_wait_sec=QUEUE_WAIT_SEC, audio_format='mp3'):
     username = candidate['username']
     with _busy_lock:
         BUSY_USERS.add(username)
     try:
-        return _slskd_download(candidate, output_path, wait_sec, queue_wait_sec)
+        return _slskd_download(candidate, output_path, wait_sec, queue_wait_sec, audio_format)
     finally:
         with _busy_lock:
             BUSY_USERS.discard(username)
 
-def _slskd_download(candidate, output_path, wait_sec=DOWNLOAD_WAIT_SEC, queue_wait_sec=QUEUE_WAIT_SEC):
+def _slskd_download(candidate, output_path, wait_sec=DOWNLOAD_WAIT_SEC, queue_wait_sec=QUEUE_WAIT_SEC, audio_format='mp3'):
     username = candidate['username']
     file_info = candidate['file']
     remote_name = file_info['filename'].replace('\\', '/').split('/')[-1]
@@ -326,9 +326,9 @@ def _slskd_download(candidate, output_path, wait_sec=DOWNLOAD_WAIT_SEC, queue_wa
         slskd_remove_transfer(username, transfer['id'])
         return None
 
-    final_file = output_path + ".mp3"
+    final_file = output_path + f".{audio_format}"
     os.makedirs(os.path.dirname(final_file), exist_ok=True)
-    if candidate['ext'] == '.flac':
+    if audio_format == 'mp3' and candidate['ext'] == '.flac':
         ok = convert_to_mp3(matches[0], final_file)
         os.remove(matches[0])
         if not ok:
