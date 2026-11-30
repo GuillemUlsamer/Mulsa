@@ -9,11 +9,12 @@ from slskd_client import ensure_slskd, stop_slskd
 import gspread
 from sheets import setup_gspread, process_playlist, GoogleSource, XlsxSource, xlsx_path
 
-def run_manager(spreadsheet_name):
+def run_manager(spreadsheet_name, audio_format='mp3', quality='normal'):
     download_dir = str(Path(cfg()['music_dir']) / (spreadsheet_name.upper() + " PLAYLIST"))
 
     log.line("\nRunning the playlist builder")
     log.line(f"Spreadsheet: {spreadsheet_name}")
+    log.line(f"Format: {audio_format.upper()} · Quality: {quality}")
     log.line(f"Saving to: {download_dir}")
 
     STOP_EVENT.clear()
@@ -35,7 +36,7 @@ def run_manager(spreadsheet_name):
                 log.line(f"Spreadsheet '{spreadsheet_name}' not found.", "error")
                 return
         log.line("Checking what you want...")
-        process_playlist(source, download_dir)
+        process_playlist(source, download_dir, audio_format=audio_format, quality=quality)
         log.line("Finished :)", "done")
     except SystemExit as e:
         log.line(str(e), "error")

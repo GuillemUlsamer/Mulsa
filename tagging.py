@@ -1,6 +1,7 @@
 import re
 
 from mutagen.easyid3 import EasyID3
+from mutagen.flac import FLAC, Picture
 from mutagen.id3 import ID3, APIC
 from mutagen.mp3 import MP3
 
@@ -34,12 +35,33 @@ def clean_title(name):
 
 def file_duration(filepath):
     try:
+        if filepath.lower().endswith('.flac'):
+            return int(FLAC(filepath).info.length)
         return int(MP3(filepath).info.length)
     except Exception:
         return 0
 
 def tag_file(filepath, artist, title, album, year='', track_no='', cover_bytes=None):
     try:
+        if filepath.lower().endswith('.flac'):
+            audio = FLAC(filepath)
+            audio['artist'] = artist
+            audio['title'] = title
+            audio['album'] = album
+            if year:
+                audio['date'] = str(year)
+            if track_no:
+                audio['tracknumber'] = str(track_no)
+            if cover_bytes:
+                audio.clear_pictures()
+                pic = Picture()
+                pic.type = 3
+                pic.mime = 'image/png' if cover_bytes[:4] == b'\x89PNG' else 'image/jpeg'
+                pic.data = cover_bytes
+                audio.add_picture(pic)
+            audio.save()
+            return
+
         audio = MP3(filepath, ID3=EasyID3)
         try:
             audio.add_tags()

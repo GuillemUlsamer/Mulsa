@@ -78,6 +78,15 @@
 .p-label { font-size: 13px; color: var(--muted); }
 .p-val { font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .p-bar { height: 4px; background: #E6E9ED; border-radius: 2px; overflow: hidden; > div { height: 100%; background: var(--text); } }
+.p-opts { margin-top: 16px; display: flex; flex-direction: column; gap: 8px; }
+.p-opt { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.seg { display: flex; gap: 4px; }
+.seg-btn {
+  height: 24px; min-width: 54px; padding: 0 10px; font: inherit; font-size: 12px;
+  background: #FFF; border: 1px solid var(--border); border-radius: 2px; color: var(--text); cursor: pointer;
+  &.active { background: var(--text); border-color: var(--text); color: #FFF; }
+}
+.p-warn { margin: 2px 0 0; font-size: 12px; line-height: 16px; color: var(--verify); }
 .p-actions { margin-top: 24px; .btn { min-width: 72px; padding: 0 14px; } }
 
 // ejecutando / terminado

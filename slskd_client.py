@@ -17,7 +17,8 @@ from stop import check_stop
 
 SESSION = requests.Session()
 USERS_FILE = APP_DIR / 'users.json'
-SEARCH_WAIT_SEC = 3
+SEARCH_WAIT_SEC = 5
+SEARCH_MIN_INTERVAL_SEC = 3
 QUEUE_WAIT_SEC = 45
 LONG_QUEUE_WAIT_SEC = 180
 DOWNLOAD_WAIT_SEC = 240
@@ -54,15 +55,31 @@ def user_score_adjust(username):
 
 # api del slskd
 def slskd_get(path, **params):
-    r = SESSION.get(f"{slskd_url()}{path}", headers=slskd_headers(), params=params, timeout=30)
+    while not _connected_event.is_set():
+        if path == "/application":
+            break
+        check_stop()
+        time.sleep(1)
+    for _ in range(3):
+        r = SESSION.get(f"{slskd_url()}{path}", headers=slskd_headers(), params=params, timeout=30)
+        if r.status_code in SERVER_ERRORS and path != "/application":
+            _wait_if_disconnected()
+            continue
+        r.raise_for_status()
+        return r.json()
     r.raise_for_status()
     return r.json()
 
 SERVER_ERRORS = (409, 500, 502, 503)
 SERVER_ERRORS_LIMIT = 10
-RECONNECT_WAIT_SEC = 120
+RECONNECT_WAIT_SEC = 180
 _errors = 0
 _errors_lock = threading.Lock()
+_reconnect_lock = threading.Lock()
+_connected_event = threading.Event()
+_connected_event.set()
+_search_lock = threading.Lock()
+_next_search_at = 0.0
 
 def _reset_errors():
     global _errors
@@ -76,37 +93,76 @@ def _count_error():
         if _errors >= SERVER_ERRORS_LIMIT:
             raise SystemExit(f"slskd rejected {_errors} requests in a row; stopping (nothing marked as failed).")
 
-# Devuelve True si hubo que esperar y slskd volvio; SystemExit si no vuelve a tiempo.
-def _wait_if_disconnected():
-    deadline = time.time() + RECONNECT_WAIT_SEC
-    waited = False
+# Espacia las busquedas globales entre hilos para no saturar al servidor de Soulseek.
+def _wait_search_slot():
+    global _next_search_at
+    with _search_lock:
+        now = time.time()
+        target = max(now, _next_search_at)
+        _next_search_at = target + SEARCH_MIN_INTERVAL_SEC
     while True:
-        try:
-            if slskd_logged_in():
-                return waited
-        except requests.RequestException:
-            pass
-        if time.time() > deadline:
-            raise SystemExit("slskd lost its Soulseek connection and did not recover.")
-        if not waited:
-            log.detail("slskd is not connected to Soulseek, waiting for it to reconnect...")
-            waited = True
+        remaining = target - time.time()
+        if remaining <= 0:
+            break
         check_stop()
-        time.sleep(3)
+        time.sleep(min(0.5, remaining))
+
+# Pausa todos los hilos si slskd pierde la conexion, y deja que solo uno verifique
+# la reconexion dando tiempo al servidor de Soulseek.
+def _wait_if_disconnected():
+    _connected_event.clear()
+    if not _reconnect_lock.acquire(blocking=False):
+        # Otro hilo ya esta esperando la reconexion: esperamos a que termine
+        while not _connected_event.is_set():
+            check_stop()
+            time.sleep(1)
+        return True
+
+    try:
+        log.detail("slskd is not connected to Soulseek, waiting for it to reconnect...")
+        deadline = time.time() + RECONNECT_WAIT_SEC
+        while True:
+            check_stop()
+            time.sleep(5)
+            try:
+                if slskd_logged_in():
+                    # Dejamos 2s de margen tras el login antes de que todos los hilos reanuden
+                    time.sleep(2)
+                    _connected_event.set()
+                    return True
+                # Si sigue desconectado tras 15s, forzamos intento de reconexion en slskd
+                if time.time() < deadline - 10:
+                    try:
+                        SESSION.post(f"{slskd_url()}/server/connect", headers=slskd_headers(), timeout=5)
+                    except requests.RequestException:
+                        pass
+            except requests.RequestException:
+                pass
+            if time.time() > deadline:
+                raise SystemExit("slskd lost its Soulseek connection and did not recover.")
+    finally:
+        _reconnect_lock.release()
 
 def slskd_post(path, payload):
-    r = SESSION.post(f"{slskd_url()}{path}", headers=slskd_headers(), json=payload, timeout=30)
-    if r.status_code in SERVER_ERRORS:
-        # se registra el cuerpo: dice por que slskd rechaza la peticion
-        log.detail(f"slskd answered {r.status_code} to {path}: {r.text[:200]}")
-        if _wait_if_disconnected():
+    # Si slskd se esta reconectando, ningun hilo lanza peticiones
+    while not _connected_event.is_set():
+        check_stop()
+        time.sleep(1)
+
+    while True:
+        if path == "/searches":
+            _wait_search_slot()
+        r = SESSION.post(f"{slskd_url()}{path}", headers=slskd_headers(), json=payload, timeout=30)
+        if r.status_code in SERVER_ERRORS:
+            # se registra el cuerpo: dice por que slskd rechaza la peticion
+            log.detail(f"slskd answered {r.status_code} to {path}: {r.text[:200]}")
+            _wait_if_disconnected()
             _reset_errors()
-        else:
-            _count_error()
-    elif r.ok:
-        _reset_errors()
-    r.raise_for_status()
-    return r.json() if r.content else None
+            continue
+        elif r.ok:
+            _reset_errors()
+        r.raise_for_status()
+        return r.json() if r.content else None
 
 # para comprobar que esté arrancado el slskd
 def slskd_logged_in():
@@ -219,17 +275,17 @@ def slskd_search(query, wait_sec=SEARCH_WAIT_SEC):
     SESSION.delete(f"{slskd_url()}/searches/{search_id}", headers=slskd_headers(), timeout=10)
     return responses
 
-def slskd_download(candidate, output_path, wait_sec=DOWNLOAD_WAIT_SEC, queue_wait_sec=QUEUE_WAIT_SEC):
+def slskd_download(candidate, output_path, wait_sec=DOWNLOAD_WAIT_SEC, queue_wait_sec=QUEUE_WAIT_SEC, audio_format='mp3'):
     username = candidate['username']
     with _busy_lock:
         BUSY_USERS.add(username)
     try:
-        return _slskd_download(candidate, output_path, wait_sec, queue_wait_sec)
+        return _slskd_download(candidate, output_path, wait_sec, queue_wait_sec, audio_format)
     finally:
         with _busy_lock:
             BUSY_USERS.discard(username)
 
-def _slskd_download(candidate, output_path, wait_sec=DOWNLOAD_WAIT_SEC, queue_wait_sec=QUEUE_WAIT_SEC):
+def _slskd_download(candidate, output_path, wait_sec=DOWNLOAD_WAIT_SEC, queue_wait_sec=QUEUE_WAIT_SEC, audio_format='mp3'):
     username = candidate['username']
     file_info = candidate['file']
     remote_name = file_info['filename'].replace('\\', '/').split('/')[-1]
@@ -297,9 +353,9 @@ def _slskd_download(candidate, output_path, wait_sec=DOWNLOAD_WAIT_SEC, queue_wa
         slskd_remove_transfer(username, transfer['id'])
         return None
 
-    final_file = output_path + ".mp3"
+    final_file = output_path + f".{audio_format}"
     os.makedirs(os.path.dirname(final_file), exist_ok=True)
-    if candidate['ext'] == '.flac':
+    if audio_format == 'mp3' and candidate['ext'] == '.flac':
         ok = convert_to_mp3(matches[0], final_file)
         os.remove(matches[0])
         if not ok:
