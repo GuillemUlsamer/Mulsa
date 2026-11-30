@@ -17,7 +17,7 @@ from stop import check_stop
 
 SESSION = requests.Session()
 USERS_FILE = APP_DIR / 'users.json'
-SEARCH_WAIT_SEC = 3
+SEARCH_WAIT_SEC = 5
 SEARCH_MIN_INTERVAL_SEC = 3
 QUEUE_WAIT_SEC = 45
 LONG_QUEUE_WAIT_SEC = 180
@@ -55,7 +55,18 @@ def user_score_adjust(username):
 
 # api del slskd
 def slskd_get(path, **params):
-    r = SESSION.get(f"{slskd_url()}{path}", headers=slskd_headers(), params=params, timeout=30)
+    while not _connected_event.is_set():
+        if path == "/application":
+            break
+        check_stop()
+        time.sleep(1)
+    for _ in range(3):
+        r = SESSION.get(f"{slskd_url()}{path}", headers=slskd_headers(), params=params, timeout=30)
+        if r.status_code in SERVER_ERRORS and path != "/application":
+            _wait_if_disconnected()
+            continue
+        r.raise_for_status()
+        return r.json()
     r.raise_for_status()
     return r.json()
 
@@ -119,6 +130,12 @@ def _wait_if_disconnected():
                     time.sleep(2)
                     _connected_event.set()
                     return True
+                # Si sigue desconectado tras 15s, forzamos intento de reconexion en slskd
+                if time.time() < deadline - 10:
+                    try:
+                        SESSION.post(f"{slskd_url()}/server/connect", headers=slskd_headers(), timeout=5)
+                    except requests.RequestException:
+                        pass
             except requests.RequestException:
                 pass
             if time.time() > deadline:
