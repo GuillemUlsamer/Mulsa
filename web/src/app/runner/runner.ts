@@ -31,6 +31,10 @@ export class Runner implements OnInit, OnDestroy {
   private router = inject(Router);
   private sub?: Subscription;
   private poll?: ReturnType<typeof setInterval>;
+  private pendingEdits = new Map<string, { volume: string; row: number; marked: boolean }>();
+  private editTimer?: ReturnType<typeof setTimeout>;
+  private syncPoll?: ReturnType<typeof setInterval>;
+  private inFlightEdits = 0;
 
   name = input.required<string>();
   info = signal<PlaylistInfo | null>(null);
@@ -102,14 +106,24 @@ export class Runner implements OnInit, OnDestroy {
     // la ficha ya se cargo al seleccionar el disco; se refresca igualmente por si cambio
     const cached = this.api.infoCache.get(this.name());
     if (cached) this.info.set(cached);
-    this.api.info(this.name()).subscribe({ next: i => this.info.set(i), error: () => { if (!cached) this.info.set(null); } });
+    this.refreshInfo(!cached);
+
     if (this.api.running()) this.runState.set('running');
     this.sub = this.api.events().subscribe(e => this.apply(e));
+
+    // Sincronizacion periodica con Google Sheets cada 5 segundos
+    this.syncPoll = setInterval(() => {
+      if (this.isGoogle() && this.runState() === 'idle' && !document.hidden) {
+        this.refreshInfo(false);
+      }
+    }, 5000);
   }
 
   ngOnDestroy() {
     this.sub?.unsubscribe();
+    if (this.editTimer) { clearTimeout(this.editTimer); this.flushEdits(); }
     if (this.poll) clearInterval(this.poll);
+    if (this.syncPoll) clearInterval(this.syncPoll);
   }
 
   cover() {
@@ -203,7 +217,7 @@ export class Runner implements OnInit, OnDestroy {
     this.marks.update(map => new Map([...map].filter(([, m]) => m !== 'busy')));
     this.api.summary().subscribe(t => this.summary.set(t));
     // la hoja ya tiene los estados nuevos: refrescamos contadores y la lista de playlists
-    this.api.info(this.name()).subscribe(i => this.info.set(i));
+    this.refreshInfo(false);
     this.api.playlistsStale.set(true);
   }
 
@@ -247,5 +261,77 @@ export class Runner implements OnInit, OnDestroy {
     document.querySelector('app-page')?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, easing: 'linear' });
     for (const sel of ['app-page .top', 'app-page .bottom', '.col-right .info'])
       document.querySelector(sel)?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 450, easing: 'linear' });
+  }
+
+  toggleTrack(volTitle: string, track: Track) {
+    if (this.runState() === 'running') return;
+    const nextMarked = !track.marked;
+
+    // 1. Actualizacion optimista en la senal info() y en la cache
+    this.info.update(curr => {
+      if (!curr) return curr;
+      const volumes = curr.volumes.map(v => {
+        if (v.title !== volTitle) return v;
+        return {
+          ...v,
+          tracks: v.tracks.map(t => t.row === track.row ? { ...t, marked: nextMarked } : t),
+        };
+      });
+      // recalcular contadores globales de la ficha
+      let marked = 0, downloaded = 0;
+      for (const v of volumes) {
+        for (const t of v.tracks) {
+          if (t.marked) {
+            marked++;
+            if (t.status.includes('Downloaded')) downloaded++;
+          }
+        }
+      }
+      const updated = { ...curr, volumes, marked, downloaded };
+      this.api.infoCache.set(this.name(), updated);
+      return updated;
+    });
+
+    // 2. Encolar para enviar a Google/Xlsx tras 500 ms sin clics
+    this.pendingEdits.set(`${volTitle}|${track.row}`, { volume: volTitle, row: track.row, marked: nextMarked });
+    clearTimeout(this.editTimer);
+    this.editTimer = setTimeout(() => this.flushEdits(), 500);
+  }
+
+  private flushEdits() {
+    if (!this.pendingEdits.size) return;
+    const edits = [...this.pendingEdits.values()];
+    this.pendingEdits.clear();
+    this.inFlightEdits++;
+    this.api.updateTracks(this.name(), edits).subscribe({
+      next: () => {
+        this.inFlightEdits--;
+      },
+      error: () => {
+        this.inFlightEdits--;
+        // si falla Google, recargamos la ficha real de la hoja para no desincronizar
+        this.refreshInfo(false);
+      }
+    });
+  }
+
+  private refreshInfo(clearOnError: boolean) {
+    // Si hay cambios locales sin guardar o enviandose, esperamos al siguiente ciclo para no pisarlos
+    if (this.pendingEdits.size > 0 || this.inFlightEdits > 0) return;
+
+    this.api.info(this.name()).subscribe({
+      next: fresh => {
+        if (this.pendingEdits.size > 0 || this.inFlightEdits > 0) return;
+        const curr = this.info();
+        // Solo actualizamos la senal si algo cambio de verdad
+        if (!curr || JSON.stringify(curr) !== JSON.stringify(fresh)) {
+          this.info.set(fresh);
+          this.api.infoCache.set(this.name(), fresh);
+        }
+      },
+      error: () => {
+        if (clearOnError) this.info.set(null);
+      }
+    });
   }
 }

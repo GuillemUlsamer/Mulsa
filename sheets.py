@@ -644,3 +644,28 @@ def download_row(source, vol_title, row_num, artist, title, file_path, exp_secon
         log.status("Failed", "failed")
         review.append(f"{filename}: failed")
         log.summary(f"goal:       {filename}\nFAILED\n")
+        
+# Actualiza la columna F (checkbox) para una lista de cambios [(volume, row, marked), ...]
+def update_tracks_marked(name: str, edits: list[tuple[str, int, bool]]):
+    path = xlsx_path(name)
+    if path:
+        wb = openpyxl.load_workbook(path)
+        for vol, row, marked in edits:
+            if vol not in wb.sheetnames:
+                raise ValueError(f"Volume '{vol}' not found.")
+            wb[vol].cell(row, COL_CHECKBOX + 1).value = bool(marked)
+        wb.save(path)
+        return
+
+    client = setup_gspread()
+    if not client:
+        raise RuntimeError("Sign in with Google first.")
+    spreadsheet = client.open(name)
+    data = [
+        {'range': f"'{vol}'!{_col_letter(COL_CHECKBOX + 1)}{row}", 'values': [[bool(marked)]]}
+        for vol, row, marked in edits
+    ]
+    _write_with_retry(lambda: spreadsheet.values_batch_update({
+        'valueInputOption': 'USER_ENTERED',
+        'data': data
+    }))

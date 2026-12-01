@@ -557,3 +557,25 @@ def import_releases(name: str, body: dict):
     spreadsheet = _open_playlist(name)
     token = _config().get("discogs_token", "")
     return _background(lambda: sheets.import_releases(spreadsheet, release_ids, token), "Import finished.")
+
+# para marcar canciones desde el runner
+@api.patch("/playlists/{name}/tracks")
+def update_tracks(name: str, body: dict):
+    raw_edits = body.get("edits", [])
+    if not raw_edits:
+        raise HTTPException(400, "edits list is required.")
+    edits = []
+    for e in raw_edits:
+        vol = str(e.get("volume", "")).strip()
+        row = e.get("row")
+        marked = e.get("marked")
+        if not vol or not isinstance(row, int) or not isinstance(marked, bool):
+            raise HTTPException(400, "Each edit requires volume, row (int) and marked (bool).")
+        edits.append((vol, row, marked))
+    try:
+        sheets.update_tracks_marked(name, edits)
+        return {"status": "ok"}
+    except gspread.exceptions.SpreadsheetNotFound:
+        raise HTTPException(404, f"Playlist '{name}' not found.")
+    except Exception as e:
+        raise HTTPException(400, str(e))

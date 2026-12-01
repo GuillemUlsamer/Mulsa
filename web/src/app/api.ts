@@ -170,6 +170,9 @@ export class Api {
     googleLogout(){ 
         return this.http.delete(`${this.base}/auth/google`); 
     }
+    updateTracks(name: string, edits: { volume: string; row: number; marked: boolean }[]) {
+        return this.http.patch(`${this.base}/playlists/${encodeURIComponent(name)}/tracks`, { edits });
+    }
     events(): Observable<LogEvent> {
         return new Observable(subscriber => {
             const source = new EventSource(`${this.base}/events`);
