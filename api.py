@@ -88,6 +88,10 @@ def playlists(details: bool = True):
 def playlist_header(name: str):
     cover_url, year, volumes = sheets.playlist_header(name, _ids.get(name))
     _covers[name] = cover_url
+    back_url = _backs.get(name) or sheets.get_cached_back_cover(name)
+    if back_url:
+        _backs[name] = back_url
+        threading.Thread(target=lambda: sheets.fetch_image(back_url), daemon=True).start()
     return {"cover_url": cover_url, "year": year, "volumes": volumes}
 
 # busca la playlist por su nombre y devuelve la portada
@@ -113,9 +117,10 @@ def playlist_info(name: str):
 
 @api.get("/playlists/{name}/back-cover")
 def playlist_back_cover(name: str):
-    url = _backs.get(name)
+    url = _backs.get(name) or sheets.get_cached_back_cover(name)
     if not url:
         raise HTTPException(404, "playlist has no back cover")
+    _backs[name] = url
     return Response(content=sheets.fetch_image(url), media_type="image/jpeg")
 
 def _client():

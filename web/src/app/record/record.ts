@@ -34,6 +34,7 @@ export class SelectedRecord {
   flipped = signal(false);
   opening = signal(false);
   info = signal<PlaylistInfo | null>(null);
+  backFailed = signal(false);
   playlist = computed(() => this.playlists()[this.current()]);
   private closing = false;
 
@@ -49,8 +50,14 @@ export class SelectedRecord {
   }
 
   private load(p: Playlist | undefined) {
-    this.info.set(null);
-    if (p) this.api.info(p.name).subscribe({ next: i => { this.info.set(i); this.api.infoCache.set(p.name, i); }, error: () => this.info.set(null) });
+    this.backFailed.set(false);
+    if (!p) { this.info.set(null); return; }
+    const cached = this.api.infoCache.get(p.name);
+    this.info.set(cached ?? null);
+    this.api.info(p.name).subscribe({
+      next: i => { this.info.set(i); this.api.infoCache.set(p.name, i); },
+      error: () => { if (!cached) this.info.set(null); },
+    });
   }
 
   cover(name: string) {
@@ -59,6 +66,11 @@ export class SelectedRecord {
 
   backCover(name: string) {
     return `/api/playlists/${encodeURIComponent(name)}/back-cover`;
+  }
+
+  hasBackCover() {
+    const i = this.info();
+    return i ? i.back_cover : !this.backFailed();
   }
 
   progress() {

@@ -221,6 +221,27 @@ IMAGE_URL_RE = re.compile(r'=IMAGE\(\s*"([^"]+)"', re.IGNORECASE)
 
 COVER_CACHE_DIR = bootstrap.CACHE_DIR / 'covers'
 HEADERS_CACHE = bootstrap.CACHE_DIR / 'headers.json'
+BACKS_CACHE = bootstrap.CACHE_DIR / 'backs.json'
+
+def get_cached_back_cover(name):
+    if not BACKS_CACHE.exists():
+        return None
+    try:
+        return json.loads(BACKS_CACHE.read_text(encoding='utf-8')).get(name)
+    except Exception:
+        return None
+
+def _save_cached_back_cover(name, url):
+    with _cache_lock:
+        try:
+            data = json.loads(BACKS_CACHE.read_text(encoding='utf-8')) if BACKS_CACHE.exists() else {}
+        except Exception:
+            data = {}
+        if data.get(name) != url:
+            data[name] = url
+            BACKS_CACHE.parent.mkdir(parents=True, exist_ok=True)
+            BACKS_CACHE.write_text(json.dumps(data), encoding='utf-8')
+
 _cache_lock = threading.Lock()
 _read_lock = threading.Lock()
 
@@ -574,6 +595,9 @@ def playlist_info(source):
                            'marked': is_marked, 'status': status})
         album = header[COL_ALBUM] if len(header) > COL_ALBUM else ''
         volumes.append({'title': vol_title, 'album': album, 'tracks': tracks})
+    if back:
+        _save_cached_back_cover(source.name, back)
+        threading.Thread(target=lambda: fetch_image(back), daemon=True).start()
     return {'volumes': volumes, 'marked': marked, 'downloaded': downloaded, 'back_cover_url': back or None}
 
 # para limpiar el formato de duración, que tenga sentido
