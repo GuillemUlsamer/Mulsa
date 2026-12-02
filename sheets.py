@@ -1,5 +1,6 @@
 import os
 import re
+import json
 import hashlib
 import shutil
 import warnings
@@ -219,18 +220,55 @@ def setup_gspread():
 IMAGE_URL_RE = re.compile(r'=IMAGE\(\s*"([^"]+)"', re.IGNORECASE)
 
 COVER_CACHE_DIR = bootstrap.CACHE_DIR / 'covers'
+HEADERS_CACHE = bootstrap.CACHE_DIR / 'headers.json'
+_cache_lock = threading.Lock()
+_read_lock = threading.Lock()
+
+def _get_cached_header(spreadsheet_id):
+    if not HEADERS_CACHE.exists():
+        return None
+    try:
+        return json.loads(HEADERS_CACHE.read_text(encoding='utf-8')).get(spreadsheet_id)
+    except Exception:
+        return None
+
+def _save_cached_header(spreadsheet_id, val):
+    with _cache_lock:
+        try:
+            data = json.loads(HEADERS_CACHE.read_text(encoding='utf-8')) if HEADERS_CACHE.exists() else {}
+        except Exception:
+            data = {}
+        data[spreadsheet_id] = list(val)
+        HEADERS_CACHE.parent.mkdir(parents=True, exist_ok=True)
+        HEADERS_CACHE.write_text(json.dumps(data), encoding='utf-8')
+
+# Limita a 4 peticiones simultaneas a Google, cada una con su propio client (thread-safe).
+_google_sem = threading.Semaphore(4)
 
 # Dos peticiones: titulos de las pestanas (para contar volumenes) y A2:C2 de la primera
-# (ano y formula de la portada). No se pueden juntar: con `ranges` la API solo devuelve las
-# pestanas que tocan el rango. Devuelve (url_portada, ano, volumenes).
+# (ano y formula de la portada). _read_lock evita colisiones entre hilos en gspread.
 def _read_header(client, spreadsheet_id):
-    meta = client.http_client.request('get', SPREADSHEET_URL % spreadsheet_id,
-                                      params={'fields': 'sheets.properties.title'}).json()
-    volumes = sum(1 for sh in meta.get('sheets', []) if sh['properties']['title'] != RELEASES_SHEET)
-    data = client.http_client.values_get(spreadsheet_id, 'A2:C2', params={'valueRenderOption': 'FORMULA'})
-    row = (data.get('values') or [[]])[0]
-    year = row[1] if len(row) > 1 else ''
-    match = IMAGE_URL_RE.search(row[2] if len(row) > 2 else '')
+    # 1 sola peticion: titulos de todas las pestanas + A2:C2 de la primera hoja
+    params = {
+        'includeGridData': 'true',
+        'ranges': 'A2:C2',
+        'fields': 'sheets(properties.title,data.rowData.values.userEnteredValue)'
+    }
+    meta = client.http_client.request('get', SPREADSHEET_URL % spreadsheet_id, params=params).json()
+    sheets = meta.get('sheets', [])
+    volumes = sum(1 for sh in sheets if sh['properties']['title'] != RELEASES_SHEET)
+    first = sheets[0] if sheets else {}
+    rows = (first.get('data') or [{}])[0].get('rowData') or []
+    vals = (rows[0].get('values') or []) if rows else []
+
+    def cell_str(i):
+        if i >= len(vals):
+            return ''
+        uv = vals[i].get('userEnteredValue') or {}
+        return str(uv.get('formulaValue') or uv.get('stringValue') or uv.get('numberValue') or '')
+
+    year = cell_str(1)
+    match = IMAGE_URL_RE.search(cell_str(2))
     return (match.group(1) if match else None), str(year), volumes
 
 def fetch_image(url, timeout=10):
@@ -269,7 +307,8 @@ def list_playlists(with_images=True, workers=8, details=True):
     client = setup_gspread()
     if not client:
         return list_xlsx_playlists()
-    files = sorted(_list_sheets(client), key=lambda f: f['name'].lower())
+    with _read_lock:
+        files = sorted(_list_sheets(client), key=lambda f: f['name'].lower())
     playlists = [{'title': f['name'], 'id': f['id'], 'image_url': None, 'image': None, 'year': '', 'volumes': 0, 'source': 'google'} for f in files]
     if not details:
         return list_xlsx_playlists() + playlists
@@ -285,19 +324,32 @@ def list_playlists(with_images=True, workers=8, details=True):
     with ThreadPoolExecutor(max_workers=workers) as pool:
         list(pool.map(fill, playlists))
     return list_xlsx_playlists() + playlists
-
-# spreadsheet_id evita volver a listar Drive por cada playlist (la lista rapida ya lo dio).
 def playlist_header(name, spreadsheet_id=None):
     if xlsx_path(name):
         for p in list_xlsx_playlists():
             if p['title'] == name:
                 return p['image_url'], p['year'], p['volumes']
-    client = setup_gspread()
-    if not client:
-        return None, '', 0
-    if not spreadsheet_id:
-        spreadsheet_id = next((f['id'] for f in _list_sheets(client) if f['name'] == name), None)
-    return _read_header(client, spreadsheet_id) if spreadsheet_id else (None, '', 0)
+
+    def refresh():
+        with _google_sem:
+            # Cada hilo crea su propio gspread.Client (usa la cache de token en memoria/disco, no comparte Session)
+            c = setup_gspread()
+            if not c:
+                return None, '', 0
+            sid = spreadsheet_id or next((f['id'] for f in _list_sheets(c) if f['name'] == name), None)
+            if not sid:
+                return None, '', 0
+            res = _read_header(c, sid)
+            if res[0] or res[1] or res[2]:
+                _save_cached_header(sid, res)
+            return res
+
+    if spreadsheet_id:
+        cached = _get_cached_header(spreadsheet_id)
+        if cached and len(cached) == 3 and (cached[0] or cached[1] or cached[2]):
+            threading.Thread(target=refresh, daemon=True).start()
+            return tuple(cached)
+    return refresh()
 
 # ---------- crear y rellenar playlists (lo que hacia playlistHelper.gs) ----------
 # Formato (anchos, casillas, ocultar columnas...) no tiene atajo en gspread: va por
