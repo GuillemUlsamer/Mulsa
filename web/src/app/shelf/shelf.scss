@@ -21,7 +21,7 @@
   clip-path: polygon(12px 0, calc(100% - 12px) 0, 100% 100%, 0 100%);
 }
 .board-front {
-  position: absolute; left: -24px; right: -24px; height: 52px; background: var(--wood-front);
+  position: absolute; left: -24px; right: -24px; height: 64px; background: var(--wood-front);
   border-top: 1px solid var(--wood-front-hi); border-bottom: 1px solid var(--wood-front-lo);
   box-shadow: 0 8px 14px -6px rgba(31, 36, 46, .12);
 }
@@ -51,13 +51,17 @@
   z-index: 1; pointer-events: none; transition: all 180ms var(--ease);
 }
 .tag {
-  position: absolute; height: 40px; background: #F1F2F4; border: 1px solid var(--border); border-radius: 2px;
+  position: absolute; height: 50px; background: #F1F2F4; border: 1px solid var(--border); border-radius: 2px;
   padding: 4px 7px; display: flex; flex-direction: column; justify-content: space-between; z-index: 2;
 }
-.tag-name { font-size: 13px; font-weight: 700; line-height: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tag-name {
+  font-size: 12px; font-weight: 700; line-height: 14px;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  overflow: hidden; word-break: break-word;
+}
 .tag-meta { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-.tag-year { font-size: 12px; line-height: 14px; color: var(--muted); }
-.tag-vols { font-size: 12px; font-weight: 700; line-height: 14px; padding: 0 4px; border: 1px solid var(--text); border-radius: 2px; white-space: nowrap; }
+.tag-year { font-size: 11px; line-height: 13px; color: var(--muted); }
+.tag-vols { font-size: 11px; font-weight: 700; line-height: 13px; padding: 0 4px; border: 1px solid var(--text); border-radius: 2px; white-space: nowrap; }
 
 // hover desde la zona fija (.hit): :has() mira si esta bajo el raton y mueve disco y sombra
 .slot:has(.hit:hover) .record { transform: translateY(-12px) scale(1.07); }

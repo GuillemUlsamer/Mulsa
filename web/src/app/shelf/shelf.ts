@@ -6,7 +6,7 @@ import { Playlist } from '../api';
 const COVER = 176;
 const PAD = 40;
 const B = PAD + COVER;
-const ROW_H = 310;
+const ROW_H = 322;
 const GAP = 34;
 // padding lateral del host (shelf.scss): no cuenta como ancho util
 const SIDE = 24;
@@ -56,8 +56,7 @@ export class Shelf implements OnDestroy {
     this.observer?.disconnect();
   }
 
-  // Reparte las playlists en filas de tantos huecos como quepan (minimo 4) segun el ancho; se recalcula sola
-  // cuando cambian las playlists o el ancho (computed).
+  // Reparte las playlists en filas de tantos huecos como quepan (minimo 4 y siempre +1 fila vacia extra)
   rows = computed<Slot[][]>(() => {
     const W = Math.max(COVER + GAP, this.width() || 600); // 600 solo antes del primer render
     const per = Math.max(1, Math.floor(W / (COVER + GAP)));
@@ -65,7 +64,7 @@ export class Shelf implements OnDestroy {
     const tagW = Math.min(slotW - 20, COVER - 16);
     const list = this.playlists();
     const rows: Slot[][] = [];
-    const count = Math.max(MIN_ROWS, Math.ceil(list.length / per));
+    const count = Math.max(MIN_ROWS, Math.ceil(list.length / per) + 1);
     for (let r = 0; r < count; r++) {
       const slots: Slot[] = [];
       for (let j = 0; j < per; j++) {
