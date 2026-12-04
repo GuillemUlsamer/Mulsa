@@ -52,7 +52,7 @@ SCOPES = [
 class GoogleSource:
     def __init__(self, client, name):
         self.name = name
-        self.sheet = client.open(name)
+        self.sheet = _read_with_retry(lambda: client.open(name))
         self._ws = {}
         self._pending = {}
         self._plock = threading.Lock()
@@ -61,9 +61,9 @@ class GoogleSource:
     # Devuelve [(titulo_volumen, filas)], filas como listas de strings (lo que da get_all_values).
     # Una sola peticion (batchGet) para todos los volumenes en vez de una por pestana.
     def volumes(self):
-        self._ws = {ws.title: ws for ws in self.sheet.worksheets()}
+        self._ws = _read_with_retry(lambda: {ws.title: ws for ws in self.sheet.worksheets()})
         titles = list(self._ws)
-        res = self.sheet.values_batch_get([f"'{t}'" for t in titles])
+        res = _read_with_retry(lambda: self.sheet.values_batch_get([f"'{t}'" for t in titles]))
         ranges = res.get('valueRanges', [])
         return [(t, (ranges[i].get('values', []) if i < len(ranges) else [])) for i, t in enumerate(titles)]
 
@@ -119,6 +119,16 @@ def _throttle():
         if wait > 0:
             time.sleep(wait)
         _last_write = time.monotonic()
+
+def _read_with_retry(fn, attempts=5):
+    for n in range(attempts):
+        try:
+            return fn()
+        except gspread.exceptions.APIError as e:
+            if getattr(e.response, 'status_code', None) != 429 or n == attempts - 1:
+                raise
+            log.line("Google Sheets read limit reached, retrying in a few seconds...")
+            time.sleep(min(60, 5 * 2 ** n))
 
 def _write_with_retry(fn, attempts=6):
     for n in range(attempts):
