@@ -43,7 +43,7 @@ export class Runner implements OnInit, OnDestroy {
   stoppedByUser = false;
   summary = signal('');
   // estado en vivo por tema: clave "volumen|fila"
-  marks = signal<Map<string, Mark>>(new Map());
+  marks = signal(new Map() as Map<string, Mark>);  
   current = signal<{ vol: string; song: string } | null>(null);
   processed = signal(0);
   // null = seguir al volumen que se esta procesando
@@ -120,10 +120,20 @@ export class Runner implements OnInit, OnDestroy {
   }
 
   ngOnDestroy() {
+    this.ensureStopped();
     this.sub?.unsubscribe();
     if (this.editTimer) { clearTimeout(this.editTimer); this.flushEdits(); }
     if (this.poll) clearInterval(this.poll);
     if (this.syncPoll) clearInterval(this.syncPoll);
+  }
+
+  private ensureStopped() {
+    if (this.runState() === 'running' || this.api.running()) {
+      this.stoppedByUser = true;
+      this.api.running.set(false);
+      this.runState.set('idle');
+      this.api.stop().subscribe();
+    }
   }
 
   cover() {
@@ -180,8 +190,9 @@ export class Runner implements OnInit, OnDestroy {
     this.api.log().subscribe(log => navigator.clipboard.writeText(log));
   }
 
-  // vuelta a la estanteria: fundido y el disco aparece abierto y se cierra (closing)
+  // vuelta a la estanteria: para cualquier ejecucion activa y cierra la caja
   back() {
+    this.ensureStopped();
     this.api.go(['/'], { selected: this.name(), closing: true });
   }
 
