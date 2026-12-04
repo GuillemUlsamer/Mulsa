@@ -12,6 +12,7 @@ from sheets import setup_gspread, process_playlist, GoogleSource, XlsxSource, xl
 def run_manager(spreadsheet_name, audio_format='mp3', quality='normal'):
     download_dir = str(Path(cfg()['music_dir']) / (spreadsheet_name.upper() + " PLAYLIST"))
 
+    log.clear_summary()
     log.line("\nRunning the playlist builder")
     log.line(f"Spreadsheet: {spreadsheet_name}")
     log.line(f"Format: {audio_format.upper()} · Quality: {quality}")
