@@ -161,6 +161,18 @@
           <div class="title">Import activity</div>
           <div class="sub">Use &middot;&middot;&middot; on any volume to import a release, or + to add a volume.</div>
         </div>
+        @if (importDoneBanner()) {
+          <div class="done-banner">
+            <div class="done-banner-text">
+              <strong>Import completed</strong>
+              <span>{{ totalTracks() }} tracks ready across {{ volumes().length }} {{ volumes().length === 1 ? 'volume' : 'volumes' }}.</span>
+            </div>
+            <div class="done-banner-actions">
+              <button type="button" class="btn btn-sm" (click)="api.go(['/'], { selected: name() })">Shelf</button>
+              <button type="button" class="btn btn-sm btn-primary" (click)="api.go(['/run', name()])">Open playlist &rsaquo;</button>
+            </div>
+          </div>
+        }
         <div class="activity">
           <div class="a-head">
             <span class="title">{{ activityTitle() }}</span>
@@ -178,11 +190,24 @@
       </div>
       <div class="paper queue">
         <div class="queue-head">
-          <div>
-            <div class="title">Volumes</div>
-            <div class="sub">{{ volumes().length }} volumes · {{ totalTracks() }} tracks</div>
+          <div class="queue-title-wrap">
+            @if (renaming()) {
+              <div class="control">
+                <input [(ngModel)]="renameDraft" placeholder="Playlist name" [disabled]="busy()" (keydown.enter)="saveRename()" (keydown.escape)="cancelRename()" />
+                <button type="button" class="btn btn-sm btn-primary" (click)="saveRename()" [disabled]="busy() || !renameDraft.trim()">Save</button>
+                <button type="button" class="btn btn-sm" (click)="cancelRename()" [disabled]="busy()">Cancel</button>
+              </div>
+            } @else {
+              <div class="title-row">
+                <div class="title">{{ name() }}</div>
+                <button type="button" class="btn btn-sm" (click)="startRename()" [disabled]="busy()" title="Rename playlist">Rename</button>
+              </div>
+              <div class="sub">{{ volumes().length }} volumes · {{ totalTracks() }} tracks</div>
+            }
           </div>
-          <button type="button" class="btn" (click)="openInDrive()" [disabled]="!sheetUrl()">Open in Drive</button>
+          @if (!renaming()) {
+            <button type="button" class="btn" (click)="openInDrive()" [disabled]="!sheetUrl()">Open in Drive</button>
+          }
         </div>
         <div class="queue-rows">
           @for (v of volumes(); track v.title) {

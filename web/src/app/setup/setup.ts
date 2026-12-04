@@ -1,4 +1,5 @@
 import { Component, OnInit, OnDestroy, computed, inject, input, signal } from '@angular/core';
+import { Router } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { Subscription } from 'rxjs';
 import { Api, PlaylistInfo, DiscogsSearchResult } from '../api';
@@ -11,8 +12,6 @@ interface ImportRow {
   ok: boolean | null;
 }
 
-// Lo que hacia el menu music_manager del Apps Script: crear la hoja, importar una lista de
-// Discogs, o preparar N volumenes e importar un release en cada uno.
 @Component({
   imports: [FormsModule, Page],
   selector: 'app-setup',
@@ -21,6 +20,7 @@ interface ImportRow {
 })
 export class Setup implements OnInit, OnDestroy {
   api = inject(Api);
+  private router = inject(Router);
   private sub?: Subscription;
 
   // sin name: pantalla de crear; con name: setup de una playlist de Google existente
@@ -51,6 +51,9 @@ export class Setup implements OnInit, OnDestroy {
   editingVolume = signal<string | null>(null);
   imports = signal<ImportRow[]>([]);
   progress = signal<{ done: number; total: number; pct: number } | null>(null);
+  importDoneBanner = signal(false);
+  renaming = signal(false);
+  renameDraft = '';
   activityTitle = computed(() => {
     const p = this.progress();
     if (p) return `Importing release ${p.done + 1}/${p.total}`;
@@ -64,9 +67,9 @@ export class Setup implements OnInit, OnDestroy {
       const auto = history.state?.autoImport;
       const autoList = history.state?.autoImportList;
       if (auto && Array.isArray(auto) && auto.length > 0) {
-        this.startImport(this.api.importReleases(this.name()!, auto));
+        this.startImport(this.api.importReleases(this.name()!, auto), true);
       } else if (autoList) {
-        this.startImport(this.api.importList(this.name()!, autoList));
+        this.startImport(this.api.importList(this.name()!, autoList), true);
       }
     } else {
       this.api.settings().subscribe(s => this.driveFolder.set(s.drive_folder));
@@ -93,6 +96,45 @@ export class Setup implements OnInit, OnDestroy {
     this.api.openUrl(this.sheetUrl()).subscribe();
   }
 
+  startRename() {
+    const curr = this.name();
+    if (!curr || this.busy()) return;
+    this.renameDraft = curr;
+    this.renaming.set(true);
+  }
+
+  cancelRename() {
+    if (!this.busy()) this.renaming.set(false);
+  }
+
+saveRename() {
+    const curr = this.name();
+    const next = this.renameDraft.trim();
+    if (!curr || !next || this.busy()) return;
+    if (next === curr) {
+      this.renaming.set(false);
+      return;
+    }
+    this.busy.set(true);
+    this.error.set(false);
+    this.status.set('Renaming playlist...');
+    this.api.renamePlaylist(curr, next).subscribe({
+      next: res => {
+        this.busy.set(false);
+        this.renaming.set(false);
+        this.status.set('Playlist renamed.');
+        const cached = this.api.infoCache.get(curr);
+        if (cached) {
+          this.api.infoCache.delete(curr);
+          this.api.infoCache.set(res.name, cached);
+        }
+        this.api.playlistsStale.set(true);
+        this.router.navigate(['/setup', res.name], { replaceUrl: true });
+      },
+      error: e => this.fail(e),
+    });
+  }
+
   create() {
     const name = this.newName.trim();
     if (!name || this.busy()) return;
@@ -100,7 +142,7 @@ export class Setup implements OnInit, OnDestroy {
     this.error.set(false);
     this.status.set('Creating...');
     this.api.newPlaylist(name, 1).subscribe({
-      next: () => { this.api.playlistsStale.set(true); this.api.go(['/setup', name]); },
+      next: () => { this.api.playlistsStale.set(true); this.router.navigate(['/setup', name]); },
       error: e => this.fail(e),
     });
   }
@@ -244,7 +286,7 @@ export class Setup implements OnInit, OnDestroy {
     this.api.newPlaylist(name, releases.length).subscribe({
       next: () => {
         this.api.playlistsStale.set(true);
-        this.api.go(['/setup', name], { autoImport: releases.map(r => r.id) });
+        this.router.navigate(['/setup', name], { state: { autoImport: releases.map(r => r.id) } });
       },
       error: e => this.fail(e),
     });
@@ -260,7 +302,7 @@ export class Setup implements OnInit, OnDestroy {
     this.api.newPlaylist(name, 1).subscribe({
       next: () => {
         this.api.playlistsStale.set(true);
-        this.api.go(['/setup', name], { autoImportList: id });
+        this.router.navigate(['/setup', name], { state: { autoImportList: id } });
       },
       error: e => this.fail(e),
     });
@@ -306,7 +348,6 @@ export class Setup implements OnInit, OnDestroy {
     });
   }
 
-  // Acepta el ID suelto o la URL de Discogs; un master no vale (no tiene tracklist propio).
   private parseRelease(raw: string): { id?: string; error?: string } {
     const s = raw.trim();
     if (!s) return {};
@@ -330,10 +371,10 @@ export class Setup implements OnInit, OnDestroy {
     this.startImport(this.api.importRelease(this.name()!, volume, id));
   }
 
-  // Los imports corren en el backend y avisan por el log; de sus lineas sale la actividad.
-  private startImport(request: ReturnType<Api['importList']>) {
+  private startImport(request: ReturnType<Api['importList']>, showDoneBanner = false) {
     this.busy.set(true);
     this.error.set(false);
+    this.importDoneBanner.set(false);
     this.status.set('Importing...');
     request.subscribe({ error: e => this.fail(e) });
     this.sub?.unsubscribe();
@@ -348,9 +389,12 @@ export class Setup implements OnInit, OnDestroy {
         const row = { vol: m[1], what: m[2], result: `${m[3]} tracks`, ok: true };
         this.imports.update(r => r[0]?.vol === m![1] && r[0].ok === null ? [row, ...r.slice(1)] : [row, ...r]);
       } else if (t.startsWith('Import finished') || t.startsWith('Import failed')) {
-        if (t.startsWith('Import failed')) {
+        const ok = t.startsWith('Import finished');
+        if (!ok) {
           this.error.set(true);
           this.imports.update(r => r[0]?.ok === null ? [{ ...r[0], result: t.replace('Import failed: ', ''), ok: false }, ...r.slice(1)] : r);
+        } else if (showDoneBanner) {
+          this.importDoneBanner.set(true);
         }
         this.status.set(t);
         this.progress.set(null);

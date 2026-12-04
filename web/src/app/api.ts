@@ -122,6 +122,9 @@ export class Api {
     deletePlaylist(name: string) {
         return this.http.delete(`${this.base}/playlists/${encodeURIComponent(name)}`);
     }
+    renamePlaylist(name: string, newName: string) {
+        return this.http.patch<{name: string}>(`${this.base}/playlists/${encodeURIComponent(name)}`, { name: newName });
+    }
     volumes(name: string) {
         return this.http.get<{url: string, volumes: string[]}>(`${this.base}/playlists/${encodeURIComponent(name)}/volumes`);
     }

@@ -129,3 +129,21 @@ input {
 .modal-title { font-size: 16px; font-weight: 700; color: var(--text); }
 .modal-body { margin: 8px 0 0; font-size: 13px; line-height: 18px; color: var(--muted); }
 .modal-actions { margin-top: 18px; display: flex; justify-content: flex-end; gap: 8px; }
+
+.title-row { display: flex; align-items: center; gap: 8px; min-width: 0;
+  .title { font-size: 16px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+}
+
+.done-banner {
+  margin: 16px 32px 0; padding: 12px 16px; background: #EDF8F2; border: 1px solid #B7E4C7; border-radius: 2px;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex: none;
+}
+.done-banner-text { display: flex; flex-direction: column; gap: 2px; min-width: 0;
+  strong { font-size: 13px; color: #1E8E5A; }
+  span { font-size: 12px; color: var(--text); }
+}
+.done-banner-actions { display: flex; gap: 6px; flex: none; .btn { white-space: nowrap; } }
+
+@media (max-width: 960px) {
+  .done-banner { margin: 12px 20px 0; flex-wrap: wrap; }
+}

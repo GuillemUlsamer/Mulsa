@@ -366,6 +366,33 @@ def delete_playlist(name: str):
         raise HTTPException(404, f"Playlist '{name}' not found.")
     return {"status": "trashed"}
 
+@api.patch("/playlists/{name}")
+def rename_playlist(name: str, body: dict):
+    new_name = body.get("name", "").strip()
+    if not new_name:
+        raise HTTPException(400, "New name is required.")
+    if new_name == name:
+        return {"name": new_name}
+    path = sheets.xlsx_path(name)
+    if path:
+        target = path.with_name(f"{new_name}.xlsx")
+        if target.exists():
+            raise HTTPException(409, f"Playlist '{new_name}' already exists.")
+        path.rename(target)
+    else:
+        spreadsheet = _open_playlist(name)
+        try:
+            spreadsheet.update_title(new_name)
+        except Exception as e:
+            raise HTTPException(400, f"Could not rename playlist: {e}")
+    if name in _ids:
+        _ids[new_name] = _ids.pop(name)
+    if name in _covers:
+        _covers[new_name] = _covers.pop(name)
+    if name in _backs:
+        _backs[new_name] = _backs.pop(name)
+    return {"name": new_name}
+
 @api.get("/playlists/{name}/volumes")
 def playlist_volumes(name: str):
     spreadsheet = _open_playlist(name)
