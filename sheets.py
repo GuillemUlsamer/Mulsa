@@ -279,15 +279,21 @@ _google_sem = threading.Semaphore(4)
 # Dos peticiones: titulos de las pestanas (para contar volumenes) y A2:C2 de la primera
 # (ano y formula de la portada). _read_lock evita colisiones entre hilos en gspread.
 def _read_header(client, spreadsheet_id):
-    # 1 sola peticion: titulos de todas las pestanas + A2:C2 de la primera hoja
+    url = SPREADSHEET_URL % spreadsheet_id
+    # 1) titulos de TODAS las pestanas. Tiene que ir sin `ranges`: con `ranges` la API solo devuelve
+    #    las pestanas que tocan el rango (aqui solo la primera, Releases) y el conteo salia siempre 0.
+    titles = _read_with_retry(lambda: client.http_client.request(
+        'get', url, params={'fields': 'sheets.properties.title'}).json())
+    volumes = sum(1 for sh in (titles.get('sheets') or [])
+                  if (sh.get('properties') or {}).get('title', RELEASES_SHEET) != RELEASES_SHEET)
+    # 2) A2:C2 de la primera pestana: ano y formula de la portada
     params = {
         'includeGridData': 'true',
         'ranges': 'A2:C2',
         'fields': 'sheets(properties.title,data.rowData.values.userEnteredValue)'
     }
-    meta = client.http_client.request('get', SPREADSHEET_URL % spreadsheet_id, params=params).json()
-    sheets = meta.get('sheets', [])
-    volumes = sum(1 for sh in sheets if sh['properties']['title'] != RELEASES_SHEET)
+    meta = _read_with_retry(lambda: client.http_client.request('get', url, params=params).json())
+    sheets = meta.get('sheets') or []
     first = sheets[0] if sheets else {}
     rows = (first.get('data') or [{}])[0].get('rowData') or []
     vals = (rows[0].get('values') or []) if rows else []
@@ -355,6 +361,7 @@ def list_playlists(with_images=True, workers=8, details=True):
     with ThreadPoolExecutor(max_workers=workers) as pool:
         list(pool.map(fill, playlists))
     return list_xlsx_playlists() + playlists
+
 def playlist_header(name, spreadsheet_id=None):
     if xlsx_path(name):
         for p in list_xlsx_playlists():
@@ -363,21 +370,28 @@ def playlist_header(name, spreadsheet_id=None):
 
     def refresh():
         with _google_sem:
-            # Cada hilo crea su propio gspread.Client (usa la cache de token en memoria/disco, no comparte Session)
-            c = setup_gspread()
-            if not c:
-                return None, '', 0
-            sid = spreadsheet_id or next((f['id'] for f in _list_sheets(c) if f['name'] == name), None)
-            if not sid:
-                return None, '', 0
-            res = _read_header(c, sid)
-            if res[0] or res[1] or res[2]:
-                _save_cached_header(sid, res)
-            return res
+            for attempt in range(3):
+                try:
+                    c = setup_gspread()
+                    if not c:
+                        return None, '', 0
+                    sid = spreadsheet_id or next((f['id'] for f in _list_sheets(c) if f['name'] == name), None)
+                    if not sid:
+                        return None, '', 0
+                    res = _read_header(c, sid)
+                    if res[2] > 0:
+                        _save_cached_header(sid, res)
+                    return res
+                except Exception:
+                    if attempt < 2:
+                        time.sleep(1.0 * (attempt + 1))
+                        continue
+                    return None, '', 0
+        return None, '', 0
 
     if spreadsheet_id:
         cached = _get_cached_header(spreadsheet_id)
-        if cached and len(cached) == 3 and (cached[0] or cached[1] or cached[2]):
+        if cached and len(cached) == 3 and cached[2] > 0:
             threading.Thread(target=refresh, daemon=True).start()
             return tuple(cached)
     return refresh()
