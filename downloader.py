@@ -1,4 +1,5 @@
 import copy
+import re
 import threading
 import time
 
@@ -11,20 +12,39 @@ from slskd_client import slskd_search, slskd_download, QUEUE_WAIT_SEC, LONG_QUEU
 
 MAX_DOWNLOAD_TRIES = 6
 
-# Compilaciones: la busqueda del album ("Thunderdome 12") devuelve los temas de todo el disco, asi que
-# se hace UNA vez por volumen y se reutiliza para el resto de canciones (menos busquedas = menos
-# riesgo de que el servidor de Soulseek cierre la conexion). Es lo mismo para todas las canciones
-# del volumen, asi que va primero; si no sirve, se cae a la busqueda exacta como antes.
-# Ponlo a False para volver al orden anterior (Exact primero, Album despues).
 ALBUM_FIRST = True
-ALBUM_CACHE_TTL = 20 * 60     # los resultados envejecen: usuarios que se van, ficheros que cambian
+ALBUM_CACHE_TTL = 20 * 60
 ALBUM_CACHE_MAX = 8
-_album_cache = {}             # consulta -> (instante, respuestas)
-_album_locks = {}             # una cerradura por consulta: si 3 hilos piden el mismo album, buscan 1 y los otros esperan
+_album_cache = {}
+_album_locks = {}
 _album_guard = threading.Lock()
 
-# Devuelve (respuestas, reutilizadas). Siempre una copia: score_candidates/slskd_download pueden
-# modificar los diccionarios (p. ej. c.pop('queued')) y no deben afectar a otras canciones.
+# Espaciado entre peticiones de cola a slskd para evitar rafagas 429 entre los 5 hilos
+_dl_lock = threading.Lock()
+_last_dl = 0.0
+DL_MIN_INTERVAL = 0.35
+
+def _slskd_download_safe(candidate, output_path, queue_wait_sec, audio_format):
+    global _last_dl
+    for attempt in range(3):
+        with _dl_lock:
+            wait = _last_dl + DL_MIN_INTERVAL - time.monotonic()
+            if wait > 0:
+                time.sleep(wait)
+            _last_dl = time.monotonic()
+        try:
+            return slskd_download(candidate, output_path, queue_wait_sec=queue_wait_sec, audio_format=audio_format)
+        except requests.HTTPError as e:
+            if getattr(e.response, 'status_code', None) == 429 and attempt < 2:
+                time.sleep(1.5 * (attempt + 1))
+                continue
+            raise
+
+def _valid_slskd_query(q):
+    # slskd devuelve 400 Bad Request si la consulta no tiene ninguna palabra de >= 2 caracteres (ej. "D & F")
+    words = re.findall(r'[0-9A-Za-zÀ-ÿ]+', q or '')
+    return any(len(w) >= 2 for w in words)
+
 def _album_search(query):
     with _album_guard:
         lock = _album_locks.setdefault(query, threading.Lock())
@@ -33,7 +53,7 @@ def _album_search(query):
         hit = _album_cache.get(query)
         if hit and now - hit[0] < ALBUM_CACHE_TTL:
             return copy.deepcopy(hit[1]), True
-        responses = slskd_search(query)    # si falla no se guarda nada y el siguiente hilo lo reintenta
+        responses = slskd_search(query)
         with _album_guard:
             for k in [k for k, (t, _) in _album_cache.items() if now - t >= ALBUM_CACHE_TTL]:
                 del _album_cache[k]
@@ -57,12 +77,11 @@ def download_track(artist, title, output_path, expected_duration_sec=0, toleranc
     core_words = [w for w in loose_title(title).split() if w.lower() not in GENERIC_WORDS]
     if loose_title(title).lower() != title.lower() and len(core_words) >= 2:
         attempts.append({'source': 'Soulseek (Title)', 'query': loose_title(title)})
-    if ' ' in search_artist.strip() or len(search_artist.strip()) > 5:   # 'Perry', 'Neo', 'Alien': miles de resultados y nada util
+    if (' ' in search_artist.strip() or len(search_artist.strip()) > 5) and _valid_slskd_query(search_artist):
         attempts.append({'source': 'Soulseek (Artist)', 'query': search_artist})
 
-    tried = set()   # (usuario, fichero) ya intentados, para no repetir entre busquedas
-    last_resort = []   # ficheros a 128-191 kbps, solo si todo lo demas falla
-    # candidatos buenos que se quedaron en cola; se reintentan con espera larga antes del ultimo recurso
+    tried = set()
+    last_resort = []
     queued = []
     attempts.append({'source': 'Queued retry', 'query': None})
     attempts.append({'source': 'Last resort', 'query': None})
@@ -83,6 +102,8 @@ def download_track(artist, title, output_path, expected_duration_sec=0, toleranc
             log.status(f"Last resort: {len(last_resort)} low-bitrate file(s)", "search")
             candidates = last_resort
         else:
+            if not _valid_slskd_query(attempt['query']):
+                continue
             log.status(f"Searching [{attempt['source']}]...", "search")
             log.detail(f"Search [{attempt['source']}]: {attempt['query']} (Target: {duration_fmt} ±{tolerance}s)")
             try:
@@ -105,7 +126,6 @@ def download_track(artist, title, output_path, expected_duration_sec=0, toleranc
             last_resort += desperate
             log.detail(f"{len(responses)} users, {len(candidates)} viable")
 
-        # los usuarios a los que ya les esta descargando otro hilo van al final, para no hacernos cola a nosotros mismos
         candidates = sorted(candidates, key=lambda c: c['username'] in BUSY_USERS)
         tries = 0
         for c in candidates:
@@ -120,7 +140,7 @@ def download_track(artist, title, output_path, expected_duration_sec=0, toleranc
             dur = int(c['duration'] or 0)
             log.status(f"Downloading '{c['title']}' ({dur//60}:{dur%60:02d}, {c['bitrate'] or '?'}kbps) from {c['username']}", "downloading")
             try:
-                final_file = slskd_download(c, output_path, queue_wait_sec=queue_wait, audio_format=audio_format)
+                final_file = _slskd_download_safe(c, output_path, queue_wait_sec=queue_wait, audio_format=audio_format)
             except requests.ConnectionError:
                 raise SystemExit("Lost connection to slskd.")
             except requests.RequestException as e:

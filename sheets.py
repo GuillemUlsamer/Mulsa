@@ -1,5 +1,6 @@
 import os
 import re
+import json
 import hashlib
 import shutil
 import warnings
@@ -51,7 +52,7 @@ SCOPES = [
 class GoogleSource:
     def __init__(self, client, name):
         self.name = name
-        self.sheet = client.open(name)
+        self.sheet = _read_with_retry(lambda: client.open(name))
         self._ws = {}
         self._pending = {}
         self._plock = threading.Lock()
@@ -60,9 +61,9 @@ class GoogleSource:
     # Devuelve [(titulo_volumen, filas)], filas como listas de strings (lo que da get_all_values).
     # Una sola peticion (batchGet) para todos los volumenes en vez de una por pestana.
     def volumes(self):
-        self._ws = {ws.title: ws for ws in self.sheet.worksheets()}
+        self._ws = _read_with_retry(lambda: {ws.title: ws for ws in self.sheet.worksheets()})
         titles = list(self._ws)
-        res = self.sheet.values_batch_get([f"'{t}'" for t in titles])
+        res = _read_with_retry(lambda: self.sheet.values_batch_get([f"'{t}'" for t in titles]))
         ranges = res.get('valueRanges', [])
         return [(t, (ranges[i].get('values', []) if i < len(ranges) else [])) for i, t in enumerate(titles)]
 
@@ -118,6 +119,16 @@ def _throttle():
         if wait > 0:
             time.sleep(wait)
         _last_write = time.monotonic()
+
+def _read_with_retry(fn, attempts=5):
+    for n in range(attempts):
+        try:
+            return fn()
+        except gspread.exceptions.APIError as e:
+            if getattr(e.response, 'status_code', None) != 429 or n == attempts - 1:
+                raise
+            log.line("Google Sheets read limit reached, retrying in a few seconds...")
+            time.sleep(min(60, 5 * 2 ** n))
 
 def _write_with_retry(fn, attempts=6):
     for n in range(attempts):
@@ -219,18 +230,82 @@ def setup_gspread():
 IMAGE_URL_RE = re.compile(r'=IMAGE\(\s*"([^"]+)"', re.IGNORECASE)
 
 COVER_CACHE_DIR = bootstrap.CACHE_DIR / 'covers'
+HEADERS_CACHE = bootstrap.CACHE_DIR / 'headers.json'
+BACKS_CACHE = bootstrap.CACHE_DIR / 'backs.json'
+
+def get_cached_back_cover(name):
+    if not BACKS_CACHE.exists():
+        return None
+    try:
+        return json.loads(BACKS_CACHE.read_text(encoding='utf-8')).get(name)
+    except Exception:
+        return None
+
+def _save_cached_back_cover(name, url):
+    with _cache_lock:
+        try:
+            data = json.loads(BACKS_CACHE.read_text(encoding='utf-8')) if BACKS_CACHE.exists() else {}
+        except Exception:
+            data = {}
+        if data.get(name) != url:
+            data[name] = url
+            BACKS_CACHE.parent.mkdir(parents=True, exist_ok=True)
+            BACKS_CACHE.write_text(json.dumps(data), encoding='utf-8')
+
+_cache_lock = threading.Lock()
+_read_lock = threading.Lock()
+
+def _get_cached_header(spreadsheet_id):
+    if not HEADERS_CACHE.exists():
+        return None
+    try:
+        return json.loads(HEADERS_CACHE.read_text(encoding='utf-8')).get(spreadsheet_id)
+    except Exception:
+        return None
+
+def _save_cached_header(spreadsheet_id, val):
+    with _cache_lock:
+        try:
+            data = json.loads(HEADERS_CACHE.read_text(encoding='utf-8')) if HEADERS_CACHE.exists() else {}
+        except Exception:
+            data = {}
+        data[spreadsheet_id] = list(val)
+        HEADERS_CACHE.parent.mkdir(parents=True, exist_ok=True)
+        HEADERS_CACHE.write_text(json.dumps(data), encoding='utf-8')
+
+# Limita a 4 peticiones simultaneas a Google, cada una con su propio client (thread-safe).
+_google_sem = threading.Semaphore(4)
 
 # Dos peticiones: titulos de las pestanas (para contar volumenes) y A2:C2 de la primera
-# (ano y formula de la portada). No se pueden juntar: con `ranges` la API solo devuelve las
-# pestanas que tocan el rango. Devuelve (url_portada, ano, volumenes).
+# (ano y formula de la portada). _read_lock evita colisiones entre hilos en gspread.
 def _read_header(client, spreadsheet_id):
-    meta = client.http_client.request('get', SPREADSHEET_URL % spreadsheet_id,
-                                      params={'fields': 'sheets.properties.title'}).json()
-    volumes = sum(1 for sh in meta.get('sheets', []) if sh['properties']['title'] != RELEASES_SHEET)
-    data = client.http_client.values_get(spreadsheet_id, 'A2:C2', params={'valueRenderOption': 'FORMULA'})
-    row = (data.get('values') or [[]])[0]
-    year = row[1] if len(row) > 1 else ''
-    match = IMAGE_URL_RE.search(row[2] if len(row) > 2 else '')
+    url = SPREADSHEET_URL % spreadsheet_id
+    # 1) titulos de TODAS las pestanas. Tiene que ir sin `ranges`: con `ranges` la API solo devuelve
+    #    las pestanas que tocan el rango (aqui solo la primera, Releases) y el conteo salia siempre 0.
+    titles = _read_with_retry(lambda: client.http_client.request(
+        'get', url, params={'fields': 'sheets.properties.title'}).json())
+    volumes = sum(1 for sh in (titles.get('sheets') or [])
+                  if (sh.get('properties') or {}).get('title', RELEASES_SHEET) != RELEASES_SHEET)
+    # 2) A2:C2 de la primera pestana: ano y formula de la portada
+    params = {
+        'includeGridData': 'true',
+        'ranges': 'A2:C2',
+        'fields': 'sheets(properties.title,data.rowData.values.userEnteredValue)'
+    }
+    meta = _read_with_retry(lambda: client.http_client.request('get', url, params=params).json())
+    sheets = meta.get('sheets') or []
+    first = sheets[0] if sheets else {}
+    rows = (first.get('data') or [{}])[0].get('rowData') or []
+    vals = (rows[0].get('values') or []) if rows else []
+
+    def cell_str(i):
+        if i >= len(vals):
+            return ''
+        uv = vals[i].get('userEnteredValue') or {}
+        return str(uv.get('formulaValue') or uv.get('stringValue') or uv.get('numberValue') or '')
+
+    year = cell_str(1)
+    match = IMAGE_URL_RE.search(cell_str(2))
     return (match.group(1) if match else None), str(year), volumes
 
 def fetch_image(url, timeout=10):
@@ -269,7 +344,8 @@ def list_playlists(with_images=True, workers=8, details=True):
     client = setup_gspread()
     if not client:
         return list_xlsx_playlists()
-    files = sorted(_list_sheets(client), key=lambda f: f['name'].lower())
+    with _read_lock:
+        files = sorted(_list_sheets(client), key=lambda f: f['name'].lower())
     playlists = [{'title': f['name'], 'id': f['id'], 'image_url': None, 'image': None, 'year': '', 'volumes': 0, 'source': 'google'} for f in files]
     if not details:
         return list_xlsx_playlists() + playlists
@@ -286,18 +362,39 @@ def list_playlists(with_images=True, workers=8, details=True):
         list(pool.map(fill, playlists))
     return list_xlsx_playlists() + playlists
 
-# spreadsheet_id evita volver a listar Drive por cada playlist (la lista rapida ya lo dio).
 def playlist_header(name, spreadsheet_id=None):
     if xlsx_path(name):
         for p in list_xlsx_playlists():
             if p['title'] == name:
                 return p['image_url'], p['year'], p['volumes']
-    client = setup_gspread()
-    if not client:
+
+    def refresh():
+        with _google_sem:
+            for attempt in range(3):
+                try:
+                    c = setup_gspread()
+                    if not c:
+                        return None, '', 0
+                    sid = spreadsheet_id or next((f['id'] for f in _list_sheets(c) if f['name'] == name), None)
+                    if not sid:
+                        return None, '', 0
+                    res = _read_header(c, sid)
+                    if res[2] > 0:
+                        _save_cached_header(sid, res)
+                    return res
+                except Exception:
+                    if attempt < 2:
+                        time.sleep(1.0 * (attempt + 1))
+                        continue
+                    return None, '', 0
         return None, '', 0
-    if not spreadsheet_id:
-        spreadsheet_id = next((f['id'] for f in _list_sheets(client) if f['name'] == name), None)
-    return _read_header(client, spreadsheet_id) if spreadsheet_id else (None, '', 0)
+
+    if spreadsheet_id:
+        cached = _get_cached_header(spreadsheet_id)
+        if cached and len(cached) == 3 and cached[2] > 0:
+            threading.Thread(target=refresh, daemon=True).start()
+            return tuple(cached)
+    return refresh()
 
 # ---------- crear y rellenar playlists (lo que hacia playlistHelper.gs) ----------
 # Formato (anchos, casillas, ocultar columnas...) no tiene atajo en gspread: va por
@@ -522,6 +619,9 @@ def playlist_info(source):
                            'marked': is_marked, 'status': status})
         album = header[COL_ALBUM] if len(header) > COL_ALBUM else ''
         volumes.append({'title': vol_title, 'album': album, 'tracks': tracks})
+    if back:
+        _save_cached_back_cover(source.name, back)
+        threading.Thread(target=lambda: fetch_image(back), daemon=True).start()
     return {'volumes': volumes, 'marked': marked, 'downloaded': downloaded, 'back_cover_url': back or None}
 
 # para limpiar el formato de duración, que tenga sentido
@@ -644,3 +744,28 @@ def download_row(source, vol_title, row_num, artist, title, file_path, exp_secon
         log.status("Failed", "failed")
         review.append(f"{filename}: failed")
         log.summary(f"goal:       {filename}\nFAILED\n")
+        
+# Actualiza la columna F (checkbox) para una lista de cambios [(volume, row, marked), ...]
+def update_tracks_marked(name: str, edits: list[tuple[str, int, bool]]):
+    path = xlsx_path(name)
+    if path:
+        wb = openpyxl.load_workbook(path)
+        for vol, row, marked in edits:
+            if vol not in wb.sheetnames:
+                raise ValueError(f"Volume '{vol}' not found.")
+            wb[vol].cell(row, COL_CHECKBOX + 1).value = bool(marked)
+        wb.save(path)
+        return
+
+    client = setup_gspread()
+    if not client:
+        raise RuntimeError("Sign in with Google first.")
+    spreadsheet = client.open(name)
+    data = [
+        {'range': f"'{vol}'!{_col_letter(COL_CHECKBOX + 1)}{row}", 'values': [[bool(marked)]]}
+        for vol, row, marked in edits
+    ]
+    _write_with_retry(lambda: spreadsheet.values_batch_update({
+        'valueInputOption': 'USER_ENTERED',
+        'data': data
+    }))

@@ -42,7 +42,10 @@
         </div>
         <div class="tracks">
           @for (t of v.tracks; track t.row) {
-            <div class="track" [class.marked]="t.marked">
+            <div class="track"
+                 [class.marked]="t.marked"
+                 [class.editable]="runState() !== 'running'"
+                 (click)="toggleTrack(v.title, t)">
               <span class="n">{{ t.n }}</span>
               <span class="t">{{ t.artist }} – {{ t.title }}</span>
               <span class="mark" [class]="mark(v.title, t)">

@@ -59,3 +59,7 @@ def summary(text):
 
 def summary_text():
     return '\n'.join(_summary)
+
+def clear_summary():
+    with _lock:
+        _summary.clear()

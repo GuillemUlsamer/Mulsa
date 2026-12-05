@@ -16,9 +16,9 @@
         <div class="big-edge t"></div><div class="big-edge b"></div><div class="big-edge l"></div><div class="big-edge r"></div>
         <!-- dorso de la caja: contraportada o lista de temas -->
         <div class="big-face big-back">
-          @if (info()?.back_cover) {
+          @if (hasBackCover()) {
             <img class="blur" [src]="backCover(p.name)" alt="" />
-            <img [src]="backCover(p.name)" [alt]="p.name + ' back cover'" />
+            <img [src]="backCover(p.name)" [alt]="p.name + ' back cover'" (error)="backFailed.set(true)" />
           } @else {
             <ng-container *ngTemplateOutlet="tracklist" />
           }

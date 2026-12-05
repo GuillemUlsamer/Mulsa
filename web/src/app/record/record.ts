@@ -34,23 +34,42 @@ export class SelectedRecord {
   flipped = signal(false);
   opening = signal(false);
   info = signal<PlaylistInfo | null>(null);
+  backFailed = signal(false);
   playlist = computed(() => this.playlists()[this.current()]);
   private closing = false;
 
   constructor() {
     // el indice inicial llega como input; a partir de ahi lo manejamos aqui (prev/next)
     effect(() => this.current.set(this.start()));
-    // cada vez que cambia el disco, se pide su ficha
+    // cada vez que cambia el disco, se pide su ficha. Se sigue el NOMBRE, no el objeto: al volcar
+    // los volumenes en la cache (syncVolumes) el objeto cambia, y sin esto se volveria a pedir /info.
     effect(() => {
-      const p = this.playlist();
-      untracked(() => this.load(p));
+      const name = this.playlist()?.name;
+      untracked(() => this.load(name));
     });
     afterNextRender(() => this.reverse() ? this.animateReverse() : this.animateOpen());
   }
 
-  private load(p: Playlist | undefined) {
-    this.info.set(null);
-    if (p) this.api.info(p.name).subscribe({ next: i => { this.info.set(i); this.api.infoCache.set(p.name, i); }, error: () => this.info.set(null) });
+  private load(name: string | undefined) {
+    this.backFailed.set(false);
+    if (!name) { this.info.set(null); return; }
+    const cached = this.api.infoCache.get(name);
+    this.info.set(cached ?? null);
+    if (cached) this.syncVolumes(name, cached);
+    this.api.info(name).subscribe({
+      next: i => { this.info.set(i); this.api.infoCache.set(name, i); this.syncVolumes(name, i); },
+      error: () => { if (!cached) this.info.set(null); },
+    });
+  }
+
+  // /info lee todas las pestanas, asi que su numero de volumenes es el bueno: se lleva a la
+  // estanteria para que no vuelva a "0 volumes" al cerrar. Solo se escribe si cambia (evita bucles).
+  private syncVolumes(name: string, i: PlaylistInfo) {
+    const n = i.volumes.length;
+    this.api.playlistsCache.update(all =>
+      all.some(x => x.name === name && x.volumes !== n)
+        ? all.map(x => x.name === name ? { ...x, volumes: n } : x)
+        : all);
   }
 
   cover(name: string) {
@@ -59,6 +78,11 @@ export class SelectedRecord {
 
   backCover(name: string) {
     return `/api/playlists/${encodeURIComponent(name)}/back-cover`;
+  }
+
+  hasBackCover() {
+    const i = this.info();
+    return i ? i.back_cover : !this.backFailed();
   }
 
   progress() {

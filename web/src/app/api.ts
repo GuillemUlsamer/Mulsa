@@ -122,6 +122,9 @@ export class Api {
     deletePlaylist(name: string) {
         return this.http.delete(`${this.base}/playlists/${encodeURIComponent(name)}`);
     }
+    renamePlaylist(name: string, newName: string) {
+        return this.http.patch<{name: string}>(`${this.base}/playlists/${encodeURIComponent(name)}`, { name: newName });
+    }
     volumes(name: string) {
         return this.http.get<{url: string, volumes: string[]}>(`${this.base}/playlists/${encodeURIComponent(name)}/volumes`);
     }
@@ -169,6 +172,9 @@ export class Api {
     }
     googleLogout(){ 
         return this.http.delete(`${this.base}/auth/google`); 
+    }
+    updateTracks(name: string, edits: { volume: string; row: number; marked: boolean }[]) {
+        return this.http.patch(`${this.base}/playlists/${encodeURIComponent(name)}/tracks`, { edits });
     }
     events(): Observable<LogEvent> {
         return new Observable(subscriber => {

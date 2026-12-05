@@ -7,7 +7,7 @@
       @for (s of row; track $index) {
         <div class="slot" [style.width.px]="s.w" [style.perspective-origin]="s.originX + 'px -260px'">
           @if (s.p) {
-            <div class="tag" [style.left.px]="s.tagLeft" [style.top.px]="B + 12" [style.width.px]="s.tagW">
+            <div class="tag" [style.left.px]="s.tagLeft" [style.top.px]="B + 13" [style.width.px]="s.tagW">
               <div class="tag-name">{{ s.p.name }}</div>
               <div class="tag-meta">
                 <span class="tag-year">{{ s.p.year }}</span>

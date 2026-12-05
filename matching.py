@@ -39,8 +39,6 @@ def check_title_similarity(request_title, result_title):
     res_w = get_words(result_title)
     
     if not req_w: return True 
-    req_w = get_words(request_title)
-    res_w = get_words(result_title)
     core = (req_w - GENERIC_WORDS) or req_w
 
     common = core.intersection(res_w)
@@ -96,11 +94,18 @@ def context_terms(search_artist, album_hint=None):
 
 def score_candidates(responses, search_artist, title, expected_duration_sec=0, tolerance=60, strict=False, album_hint=None, skip_remix_check=False, audio_format='mp3', quality='normal'):
     allowed_exts = ('.flac',) if audio_format == 'flac' else AUDIO_EXTS
-    specific_remix = None
-    remix_match = re.search(r'\(([^)]*(?:Remix|Mix|Edit|Bootleg)[^)]*)\)', title, re.IGNORECASE)
+    specific_remix = []
+    is_original_req = False
+    remix_match = re.search(r'\(([^)]*(?:Remix|Mix|Edit|Bootleg|Refix|Rmx|Version)[^)]*)\)', title, re.IGNORECASE)
     if remix_match:
-        specific_remix = core_phrase(remix_match.group(1)).split()   # palabras que identifican el remix, sin 'remix'/'mix'/'edit'
-    is_generic_remix_req = any(x in title.lower() for x in REMIX_KEYWORDS)
+        tag_text = remix_match.group(1)
+        if re.search(r'\b(original|album|radio|extended)\b', tag_text, re.IGNORECASE) and not re.search(r'\b(remix|rmx|bootleg|refix)\b', tag_text, re.IGNORECASE):
+            is_original_req = True
+        else:
+            # quitar anos (ej. "Hardcore Edit 2011" -> ["hardcore"]) para no rechazar "Hardcore Edit"
+            no_year = re.sub(r'\b(?:19|20)\d{2}\b', '', tag_text)
+            specific_remix = core_phrase(no_year).split()
+    is_generic_remix_req = (not is_original_req) and any(x in title.lower() for x in REMIX_KEYWORDS)
 
     rejected = Counter()
     terms = context_terms(search_artist, album_hint)
@@ -133,9 +138,6 @@ def score_candidates(responses, search_artist, title, expected_duration_sec=0, t
                     rejected['short title, no artist in path'] += 1
                     continue
             if len(title_words) == 1 or strict:
-                # El titulo del fichero (tras el ultimo " - ") no puede traer muchas palabras que no sean
-                # del titulo ni del artista: como mucho una (sufijos tipo -HaCo, numero de pista).
-                # Evita "Don't Look Up" para "Don't" y "Omar Santana - Get Ready Mothafukas" para "Get Ready".
                 parts = re.split(r'[\s_][-\u2013\u2014][\s_]', base)
                 file_title = parts[-1]
                 file_words = core_phrase(file_title).split()
@@ -145,7 +147,6 @@ def score_candidates(responses, search_artist, title, expected_duration_sec=0, t
                 if not all(w in file_words for w in title_words) or len(extra) > 1:
                     rejected['file title differs'] += 1
                     continue
-                # Si el nombre es "artista - titulo", el artista tiene que ser el nuestro (o solo un numero de pista)
                 if strict and len(parts) > 1:
                     left_words = core_phrase(' '.join(parts[:-1])).split()
                     if left_words and not (set(left_words) & artist_words) and not all(re.fullmatch(r'[a-z]?\d+', w) for w in left_words):
@@ -189,6 +190,11 @@ def score_candidates(responses, search_artist, title, expected_duration_sec=0, t
             current_tolerance = tolerance
             if skip_remix_check:   # dentro de la carpeta del album solo esta esa version
                 pass
+            elif is_original_req:
+                # pidio Original/Album/Radio/Extended Mix: rechazar remixes/bootlegs/refixes de otros
+                if re.search(r'\b(remix|rmx|bootleg|refix)\b', base_lower):
+                    rejected['other remix'] += 1
+                    continue
             elif specific_remix:
                 if ''.join(specific_remix) in normalize_for_match(base).replace(' ', ''):
                     current_tolerance = 240

@@ -88,6 +88,10 @@ def playlists(details: bool = True):
 def playlist_header(name: str):
     cover_url, year, volumes = sheets.playlist_header(name, _ids.get(name))
     _covers[name] = cover_url
+    back_url = _backs.get(name) or sheets.get_cached_back_cover(name)
+    if back_url:
+        _backs[name] = back_url
+        threading.Thread(target=lambda: sheets.fetch_image(back_url), daemon=True).start()
     return {"cover_url": cover_url, "year": year, "volumes": volumes}
 
 # busca la playlist por su nombre y devuelve la portada
@@ -113,9 +117,10 @@ def playlist_info(name: str):
 
 @api.get("/playlists/{name}/back-cover")
 def playlist_back_cover(name: str):
-    url = _backs.get(name)
+    url = _backs.get(name) or sheets.get_cached_back_cover(name)
     if not url:
         raise HTTPException(404, "playlist has no back cover")
+    _backs[name] = url
     return Response(content=sheets.fetch_image(url), media_type="image/jpeg")
 
 def _client():
@@ -361,6 +366,33 @@ def delete_playlist(name: str):
         raise HTTPException(404, f"Playlist '{name}' not found.")
     return {"status": "trashed"}
 
+@api.patch("/playlists/{name}")
+def rename_playlist(name: str, body: dict):
+    new_name = body.get("name", "").strip()
+    if not new_name:
+        raise HTTPException(400, "New name is required.")
+    if new_name == name:
+        return {"name": new_name}
+    path = sheets.xlsx_path(name)
+    if path:
+        target = path.with_name(f"{new_name}.xlsx")
+        if target.exists():
+            raise HTTPException(409, f"Playlist '{new_name}' already exists.")
+        path.rename(target)
+    else:
+        spreadsheet = _open_playlist(name)
+        try:
+            spreadsheet.update_title(new_name)
+        except Exception as e:
+            raise HTTPException(400, f"Could not rename playlist: {e}")
+    if name in _ids:
+        _ids[new_name] = _ids.pop(name)
+    if name in _covers:
+        _covers[new_name] = _covers.pop(name)
+    if name in _backs:
+        _backs[new_name] = _backs.pop(name)
+    return {"name": new_name}
+
 @api.get("/playlists/{name}/volumes")
 def playlist_volumes(name: str):
     spreadsheet = _open_playlist(name)
@@ -557,3 +589,25 @@ def import_releases(name: str, body: dict):
     spreadsheet = _open_playlist(name)
     token = _config().get("discogs_token", "")
     return _background(lambda: sheets.import_releases(spreadsheet, release_ids, token), "Import finished.")
+
+# para marcar canciones desde el runner
+@api.patch("/playlists/{name}/tracks")
+def update_tracks(name: str, body: dict):
+    raw_edits = body.get("edits", [])
+    if not raw_edits:
+        raise HTTPException(400, "edits list is required.")
+    edits = []
+    for e in raw_edits:
+        vol = str(e.get("volume", "")).strip()
+        row = e.get("row")
+        marked = e.get("marked")
+        if not vol or not isinstance(row, int) or not isinstance(marked, bool):
+            raise HTTPException(400, "Each edit requires volume, row (int) and marked (bool).")
+        edits.append((vol, row, marked))
+    try:
+        sheets.update_tracks_marked(name, edits)
+        return {"status": "ok"}
+    except gspread.exceptions.SpreadsheetNotFound:
+        raise HTTPException(404, f"Playlist '{name}' not found.")
+    except Exception as e:
+        raise HTTPException(400, str(e))
