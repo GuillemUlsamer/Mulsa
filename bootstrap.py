@@ -42,20 +42,22 @@ CACHE_DIR = APP_DIR / 'cache'
 CONFIG_FILE = APP_DIR / 'config.json'
 CREDENTIALS_FILE = APP_DIR / 'credentials.json'
 GOOGLE_TOKEN_FILE = APP_DIR / 'google_token.json'
+import config as app_config
+app_config.reload_cfg()
 
 # Carpeta de musica: la elige el usuario en la pantalla 0; esto es solo el valor por defecto.
 DEFAULT_MUSIC_DIR = Path.home() / 'Music' / 'Mulsa'
 
 WEB_PORT = 5030
 LISTEN_PORT = 50300
-YML_VERSION = 2
+YML_VERSION = 3
 GITHUB_LATEST = 'https://api.github.com/repos/slskd/slskd/releases/latest'
 
 def inbox_dir(music_dir):
-    return Path(music_dir) / '_slskd_inbox'
+    return SLSKD_APP_DIR / '_slskd_inbox'
 
 def incomplete_dir(music_dir):
-    return Path(music_dir) / '_slskd_incomplete'
+    return SLSKD_APP_DIR / '_slskd_incomplete'
 
 def is_configured():
     google = CREDENTIALS_FILE.exists() or GOOGLE_TOKEN_FILE.exists()
@@ -101,7 +103,7 @@ def download_slskd(progress):
     if not SLSKD_EXE.exists():
         raise RuntimeError("The zip did not contain slskd.exe where expected.")
 
-def write_slskd_yml(username, password, api_key, music_dir, share_dir=None, listen_port=LISTEN_PORT):
+def write_slskd_yml(username, password, api_key, share_dir=None, listen_port=LISTEN_PORT):
     shares = f"    - {share_dir}\n" if share_dir else ""
     yml = f"""# Generado por Mulsa. No editar a mano: se regenera desde la app.
 soulseek:
@@ -113,8 +115,8 @@ soulseek:
     disabled: true
 
 directories:
-  downloads: {inbox_dir(music_dir)}
-  incomplete: {incomplete_dir(music_dir)}
+  downloads: {inbox_dir()}
+  incomplete: {incomplete_dir()}
 
 shares:
   directories:
@@ -157,7 +159,7 @@ def run_setup(username, password, music_dir, share_dir=None, credentials_file=No
     music_dir = Path(music_dir)
 
     progress("Creating folders...")
-    for d in (APP_DIR, TOOLS_DIR, music_dir, inbox_dir(music_dir), incomplete_dir(music_dir)):
+    for d in (APP_DIR, TOOLS_DIR, music_dir, inbox_dir(), incomplete_dir()):
         d.mkdir(parents=True, exist_ok=True)
     if share_dir and not Path(share_dir).is_dir():
         raise RuntimeError(f"Shared folder does not exist: {share_dir}")
@@ -173,6 +175,8 @@ def run_setup(username, password, music_dir, share_dir=None, credentials_file=No
     progress("Writing slskd configuration...")
     api_key = load_config().get('api_key') if CONFIG_FILE.exists() else None
     api_key = api_key or secrets.token_hex(24)
+    inbox_dir().mkdir(parents=True, exist_ok=True)
+    incomplete_dir().mkdir(parents=True, exist_ok=True)
     write_slskd_yml(username, password, api_key, music_dir, share_dir, listen_port)
 
     # Partimos de la config existente para no perder claves que escriben otros (drive_folder_id...).
@@ -181,7 +185,7 @@ def run_setup(username, password, music_dir, share_dir=None, credentials_file=No
         'url': f'http://127.0.0.1:{WEB_PORT}/api/v0',
         'api_key': api_key,
         'music_dir': str(music_dir),
-        'inbox': str(inbox_dir(music_dir)),
+        'inbox': str(inbox_dir()),
         'exe': str(SLSKD_EXE),
         'app_dir': str(SLSKD_APP_DIR),
         'soulseek_username': username,
@@ -205,9 +209,21 @@ def ensure_slskd_yml():
     password = read_soulseek_password()
     if not password:
         return
+    inbox_dir().mkdir(parents=True, exist_ok=True)
+    incomplete_dir().mkdir(parents=True, exist_ok=True)
     write_slskd_yml(config['soulseek_username'], password, config['api_key'],
-                    config['music_dir'], config.get('share_dir') or None, config.get('listen_port', LISTEN_PORT))
+                    config.get('share_dir') or None, config.get('listen_port', LISTEN_PORT))
+    config['inbox'] = str(inbox_dir())
     config['yml_version'] = YML_VERSION
     with open(CONFIG_FILE, 'w', encoding='utf-8') as f:
         json.dump(config, f, indent=2)
+    # Limpia las carpetas antiguas de music_dir si quedaron vacias
+    music_dir = Path(config.get('music_dir', ''))
+    for old_name in ('_slskd_inbox', '_slskd_incomplete'):
+        old_dir = music_dir / old_name
+        if old_dir.is_dir():
+            try:
+                old_dir.rmdir()
+            except OSError:
+                pass
     print("slskd configuration updated.")

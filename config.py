@@ -10,6 +10,10 @@ def cfg():
         _CONFIG = bootstrap.load_config()
     return _CONFIG
 
+def reload_cfg():
+    global _CONFIG
+    _CONFIG = None
+
 def slskd_url():
     return cfg()['url']
 
@@ -18,4 +22,3 @@ def slskd_headers():
 
 def slskd_inbox():
     return cfg()['inbox']
-
