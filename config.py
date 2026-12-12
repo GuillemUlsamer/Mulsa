@@ -21,4 +21,4 @@ def slskd_headers():
     return {"X-API-Key": cfg()['api_key']}
 
 def slskd_inbox():
-    return cfg()['inbox']
+    return str(bootstrap.inbox_dir())
