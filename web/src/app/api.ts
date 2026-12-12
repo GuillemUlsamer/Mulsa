@@ -54,6 +54,17 @@ export interface DiscogsSearchResult {
     is_master?: boolean;
 }
 
+export interface LibraryTrack {
+    path: string;
+    artist: string;
+    title: string;
+    duration: number;
+    album: string;
+    year: string;
+    genre: string;
+    ext: string;
+}
+
 @Injectable({ providedIn: 'root' })
 export class Api {
     private http = inject(HttpClient);
@@ -175,6 +186,12 @@ export class Api {
     }
     updateTracks(name: string, edits: { volume: string; row: number; marked: boolean }[]) {
         return this.http.patch(`${this.base}/playlists/${encodeURIComponent(name)}/tracks`, { edits });
+    }
+    library() {
+        return this.http.get<LibraryTrack[]>(`${this.base}/library`);
+    }
+    playTrack(path: string) {
+        return this.http.post(`${this.base}/library/play`, { path });
     }
     events(): Observable<LogEvent> {
         return new Observable(subscriber => {

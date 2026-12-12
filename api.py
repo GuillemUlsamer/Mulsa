@@ -4,6 +4,7 @@ import re
 import threading
 import sys
 import webbrowser
+import os
 
 from fastapi import FastAPI, HTTPException, Body
 from fastapi.staticfiles import StaticFiles
@@ -18,6 +19,7 @@ import sheets
 import discogs
 import webview
 import gspread
+import library
 
 api = FastAPI(title="Mulsa")
 _covers = {}  # diccionario de portadas de playlists, para que no se pidan cada vez
@@ -611,3 +613,24 @@ def update_tracks(name: str, body: dict):
         raise HTTPException(404, f"Playlist '{name}' not found.")
     except Exception as e:
         raise HTTPException(400, str(e))
+
+# -- libreria --
+@api.get("/library")
+def get_library():
+    music_dir = _config().get("music_dir", str(bootstrap.DEFAULT_MUSIC_DIR))
+    return library.scan_library(music_dir)
+
+@api.post("/library/play")
+def play_library_track(body: dict):
+    raw_path = (body or {}).get("path", "").strip()
+    if not raw_path:
+        raise HTTPException(400, "Track path is required.")
+    music_root = Path(_config().get("music_dir", str(bootstrap.DEFAULT_MUSIC_DIR))).resolve()
+    track_path = Path(raw_path).resolve()
+    if not track_path.is_relative_to(music_root) or not track_path.is_file():
+        raise HTTPException(404, "Track not found.")
+    try:
+        os.startfile(track_path)
+    except OSError as e:
+        raise HTTPException(500, f"Could not open player: {e}")
+    return {"status": "playing"}

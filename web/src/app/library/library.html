@@ -1,0 +1,69 @@
+<app-page heading="Library" [divided]="true">
+  <button back class="btn" (click)="api.go(['/'])">&lsaquo; Playlists</button>
+  <button actions class="btn" (click)="load()" [disabled]="loading()">Refresh</button>
+
+  <div class="library">
+    <div class="toolbar">
+      <div class="search-box">
+        <input
+          type="text"
+          [value]="query()"
+          (input)="query.set($any($event.target).value)"
+          placeholder="Search artist, title, album, year or genre..."
+        />
+        @if (query()) {
+          <button class="clear" type="button" (click)="query.set('')">&times;</button>
+        }
+      </div>
+      <span class="count">{{ filtered().length }} songs</span>
+    </div>
+
+    <div class="table-wrap">
+      <div class="row head">
+        <button class="col" (click)="sort('artist')">
+          Artist @if (sortBy() === 'artist') { <span>{{ sortDir() === 1 ? '↑' : '↓' }}</span> }
+        </button>
+        <button class="col" (click)="sort('title')">
+          Title @if (sortBy() === 'title') { <span>{{ sortDir() === 1 ? '↑' : '↓' }}</span> }
+        </button>
+        <button class="col" (click)="sort('album')">
+          Album @if (sortBy() === 'album') { <span>{{ sortDir() === 1 ? '↑' : '↓' }}</span> }
+        </button>
+        <button class="col num" (click)="sort('year')">
+          Year @if (sortBy() === 'year') { <span>{{ sortDir() === 1 ? '↑' : '↓' }}</span> }
+        </button>
+        <button class="col" (click)="sort('genre')">
+          Genre @if (sortBy() === 'genre') { <span>{{ sortDir() === 1 ? '↑' : '↓' }}</span> }
+        </button>
+        <button class="col num" (click)="sort('duration')">
+          Duration @if (sortBy() === 'duration') { <span>{{ sortDir() === 1 ? '↑' : '↓' }}</span> }
+        </button>
+      </div>
+
+      <div class="body">
+        @if (loading() && tracks().length === 0) {
+          <p class="empty">Scanning music folder…</p>
+        } @else if (filtered().length === 0) {
+          <p class="empty">No songs found.</p>
+        } @else {
+          @for (t of filtered(); track t.path) {
+            <button
+              type="button"
+              class="row item"
+              [class.playing]="playingPath() === t.path"
+              (click)="play(t)"
+              [title]="t.path"
+            >
+              <span class="cell artist">{{ t.artist || '—' }}</span>
+              <span class="cell title">{{ t.title }}</span>
+              <span class="cell album">{{ t.album || '—' }}</span>
+              <span class="cell num">{{ t.year || '—' }}</span>
+              <span class="cell genre">{{ t.genre || '—' }}</span>
+              <span class="cell num">{{ formatDuration(t.duration) }}</span>
+            </button>
+          }
+        }
+      </div>
+    </div>
+  </div>
+</app-page>
