@@ -2,7 +2,8 @@ import { Component, computed, inject, OnInit, signal } from '@angular/core';
 import { Api, LibraryTrack } from '../api';
 import { Page } from '../page/page';
 
-type SortKey = 'title' | 'artist' | 'album' | 'year' | 'genre' | 'duration';
+type SortKey = 'name' | 'duration' | 'album' | 'year' | 'genre';
+type FilterType = 'artist' | 'album' | 'genre';
 
 @Component({
   imports: [Page],
@@ -17,47 +18,39 @@ export class Library implements OnInit {
   loading = signal(true);
   query = signal('');
 
-  filterArtist = signal<string | null>(null);
-  filterAlbum = signal<string | null>(null);
-  filterGenre = signal<string | null>(null);
+  activeFilter = signal<{ type: FilterType; value: string } | null>(null);
 
-  sortBy = signal<SortKey>('title');
+  sortBy = signal<SortKey>('name');
   sortDir = signal<1 | -1>(1);
   selectedPath = signal<string | null>(null);
   playingPath = signal<string | null>(null);
 
   filtered = computed(() => {
     const q = this.query().trim().toLowerCase();
-    const fArtist = this.filterArtist();
-    const fAlbum = this.filterAlbum();
-    const fGenre = this.filterGenre();
+    const filter = this.activeFilter();
     const key = this.sortBy();
     const dir = this.sortDir();
 
     let list = this.tracks();
 
-    if (fArtist) {
-      list = list.filter(t => t.artist === fArtist);
-    }
-    if (fAlbum) {
-      list = list.filter(t => t.album === fAlbum);
-    }
-    if (fGenre) {
-      list = list.filter(t => t.genre === fGenre);
+    if (filter) {
+      list = list.filter(t => t[filter.type] === filter.value);
     }
     if (q) {
       list = list.filter(t =>
-        t.title.toLowerCase().includes(q) ||
         t.artist.toLowerCase().includes(q) ||
-        t.album.toLowerCase().includes(q) ||
-        t.year.toLowerCase().includes(q) ||
-        t.genre.toLowerCase().includes(q)
+        t.title.toLowerCase().includes(q)
       );
     }
 
     return [...list].sort((a, b) => {
       if (key === 'duration') {
         return (a.duration - b.duration) * dir;
+      }
+      if (key === 'name') {
+        const nameA = a.artist ? `${a.artist} - ${a.title}` : a.title;
+        const nameB = b.artist ? `${b.artist} - ${b.title}` : b.title;
+        return nameA.localeCompare(nameB, undefined, { sensitivity: 'base' }) * dir;
       }
       return a[key].localeCompare(b[key], undefined, { sensitivity: 'base' }) * dir;
     });
@@ -74,9 +67,7 @@ export class Library implements OnInit {
     return `${m}:${s < 10 ? '0' : ''}${s}`;
   });
 
-  hasFilters = computed(() =>
-    Boolean(this.filterArtist() || this.filterAlbum() || this.filterGenre() || this.query().trim())
-  );
+  hasFilters = computed(() => Boolean(this.activeFilter() || this.query().trim()));
 
   ngOnInit() {
     this.load();
@@ -102,28 +93,19 @@ export class Library implements OnInit {
     }
   }
 
-  toggleArtist(artist: string, event: Event) {
+  toggleFilter(type: FilterType, value: string, event: Event) {
     event.stopPropagation();
-    if (!artist) return;
-    this.filterArtist.set(this.filterArtist() === artist ? null : artist);
-  }
-
-  toggleAlbum(album: string, event: Event) {
-    event.stopPropagation();
-    if (!album) return;
-    this.filterAlbum.set(this.filterAlbum() === album ? null : album);
-  }
-
-  toggleGenre(genre: string, event: Event) {
-    event.stopPropagation();
-    if (!genre) return;
-    this.filterGenre.set(this.filterGenre() === genre ? null : genre);
+    if (!value) return;
+    const cur = this.activeFilter();
+    if (cur && cur.type === type && cur.value === value) {
+      this.activeFilter.set(null);
+    } else {
+      this.activeFilter.set({ type, value });
+    }
   }
 
   clearAllFilters() {
-    this.filterArtist.set(null);
-    this.filterAlbum.set(null);
-    this.filterGenre.set(null);
+    this.activeFilter.set(null);
     this.query.set('');
   }
 
@@ -138,5 +120,20 @@ export class Library implements OnInit {
     const m = Math.floor(sec / 60);
     const s = sec % 60;
     return `${m}:${s < 10 ? '0' : ''}${s}`;
+  }
+
+  highlightParts(text: string): { text: string; match: boolean }[] {
+    const q = this.query().trim();
+    if (!q || !text) return [{ text, match: false }];
+
+    const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const parts = text.split(new RegExp(`(${escaped})`, 'gi'));
+
+    return parts
+      .filter(part => part.length > 0)
+      .map(part => ({
+        text: part,
+        match: part.toLowerCase() === q.toLowerCase(),
+      }));
   }
 }

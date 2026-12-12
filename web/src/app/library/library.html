@@ -3,26 +3,14 @@
   <button actions class="btn" (click)="load()" [disabled]="loading()">Refresh</button>
 
   <div class="explorer">
-    <!-- Barra de ruta / filtros activos + buscador (estilo Explorador) -->
+    <!-- Barra de ruta / filtro activo + buscador -->
     <div class="nav-bar">
       <div class="breadcrumbs">
         <button type="button" class="crumb root" (click)="clearAllFilters()">All Music</button>
-        @if (filterArtist(); as a) {
+        @if (activeFilter(); as f) {
           <span class="sep">&rsaquo;</span>
-          <button type="button" class="crumb active" (click)="filterArtist.set(null)" title="Remove artist filter">
-            Artist: {{ a }} &times;
-          </button>
-        }
-        @if (filterAlbum(); as al) {
-          <span class="sep">&rsaquo;</span>
-          <button type="button" class="crumb active" (click)="filterAlbum.set(null)" title="Remove album filter">
-            Album: {{ al }} &times;
-          </button>
-        }
-        @if (filterGenre(); as g) {
-          <span class="sep">&rsaquo;</span>
-          <button type="button" class="crumb active" (click)="filterGenre.set(null)" title="Remove genre filter">
-            Genre: {{ g }} &times;
+          <button type="button" class="crumb active" (click)="activeFilter.set(null)" title="Remove filter">
+            {{ f.type === 'artist' ? 'Artist' : f.type === 'album' ? 'Album' : 'Genre' }}: {{ f.value }} &times;
           </button>
         }
       </div>
@@ -32,7 +20,7 @@
           type="text"
           [value]="query()"
           (input)="query.set($any($event.target).value)"
-          placeholder="Search Library"
+          placeholder="Search by name or artist"
         />
         @if (query()) {
           <button class="clear" type="button" (click)="query.set('')">&times;</button>
@@ -43,13 +31,13 @@
     <!-- Tabla densa tipo Windows Explorer -->
     <div class="grid-box">
       <div class="row head">
-        <button type="button" class="col" (click)="sort('title')">
+        <button type="button" class="col" (click)="sort('name')">
           <span>Name</span>
-          @if (sortBy() === 'title') { <span class="arrow">{{ sortDir() === 1 ? '▲' : '▼' }}</span> }
+          @if (sortBy() === 'name') { <span class="arrow">{{ sortDir() === 1 ? '▲' : '▼' }}</span> }
         </button>
-        <button type="button" class="col" (click)="sort('artist')">
-          <span>Artist</span>
-          @if (sortBy() === 'artist') { <span class="arrow">{{ sortDir() === 1 ? '▲' : '▼' }}</span> }
+        <button type="button" class="col num" (click)="sort('duration')">
+          <span>Duration</span>
+          @if (sortBy() === 'duration') { <span class="arrow">{{ sortDir() === 1 ? '▲' : '▼' }}</span> }
         </button>
         <button type="button" class="col" (click)="sort('album')">
           <span>Album</span>
@@ -62,10 +50,6 @@
         <button type="button" class="col" (click)="sort('genre')">
           <span>Genre</span>
           @if (sortBy() === 'genre') { <span class="arrow">{{ sortDir() === 1 ? '▲' : '▼' }}</span> }
-        </button>
-        <button type="button" class="col num" (click)="sort('duration')">
-          <span>Duration</span>
-          @if (sortBy() === 'duration') { <span class="arrow">{{ sortDir() === 1 ? '▲' : '▼' }}</span> }
         </button>
       </div>
 
@@ -89,31 +73,28 @@
               [title]="t.path"
             >
               <span class="cell name">
-                <span class="ext-tag">{{ t.ext }}</span>
-                <span class="txt">{{ t.title }}</span>
-              </span>
-
-              <span class="cell">
                 @if (t.artist) {
                   <button
                     type="button"
-                    class="filter-link"
-                    [class.is-filtered]="filterArtist() === t.artist"
-                    (click)="toggleArtist(t.artist, $event)"
+                    class="filter-link artist-part"
+                    [class.is-filtered]="activeFilter()?.type === 'artist' && activeFilter()?.value === t.artist"
+                    (click)="toggleFilter('artist', t.artist, $event)"
                     title="Filter by artist"
-                  >{{ t.artist }}</button>
-                } @else {
-                  <span class="muted">—</span>
+                  >@for (p of highlightParts(t.artist); track $index) {@if (p.match) {<mark class="hl">{{ p.text }}</mark>} @else {{{ p.text }}}}</button>
+                  <span class="dash"> - </span>
                 }
+                <span class="txt">@for (p of highlightParts(t.title); track $index) {@if (p.match) {<mark class="hl">{{ p.text }}</mark>} @else {{{ p.text }}}}</span>
               </span>
+
+              <span class="cell num muted">{{ formatDuration(t.duration) }}</span>
 
               <span class="cell">
                 @if (t.album) {
                   <button
                     type="button"
                     class="filter-link"
-                    [class.is-filtered]="filterAlbum() === t.album"
-                    (click)="toggleAlbum(t.album, $event)"
+                    [class.is-filtered]="activeFilter()?.type === 'album' && activeFilter()?.value === t.album"
+                    (click)="toggleFilter('album', t.album, $event)"
                     title="Filter by album"
                   >{{ t.album }}</button>
                 } @else {
@@ -128,21 +109,19 @@
                   <button
                     type="button"
                     class="filter-link"
-                    [class.is-filtered]="filterGenre() === t.genre"
-                    (click)="toggleGenre(t.genre, $event)"
+                    [class.is-filtered]="activeFilter()?.type === 'genre' && activeFilter()?.value === t.genre"
+                    (click)="toggleFilter('genre', t.genre, $event)"
                     title="Filter by genre"
                   >{{ t.genre }}</button>
                 }
               </span>
-
-              <span class="cell num muted">{{ formatDuration(t.duration) }}</span>
             </div>
           }
         }
       </div>
     </div>
 
-    <!-- Barra de estado inferior tipo Explorer -->
+    <!-- Barra de estado inferior -->
     <div class="status-bar">
       <span>{{ filtered().length }} items</span>
       <span class="pipe">|</span>
