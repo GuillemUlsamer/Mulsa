@@ -2,68 +2,155 @@
   <button back class="btn" (click)="api.go(['/'])">&lsaquo; Playlists</button>
   <button actions class="btn" (click)="load()" [disabled]="loading()">Refresh</button>
 
-  <div class="library">
-    <div class="toolbar">
+  <div class="explorer">
+    <!-- Barra de ruta / filtros activos + buscador (estilo Explorador) -->
+    <div class="nav-bar">
+      <div class="breadcrumbs">
+        <button type="button" class="crumb root" (click)="clearAllFilters()">All Music</button>
+        @if (filterArtist(); as a) {
+          <span class="sep">&rsaquo;</span>
+          <button type="button" class="crumb active" (click)="filterArtist.set(null)" title="Remove artist filter">
+            Artist: {{ a }} &times;
+          </button>
+        }
+        @if (filterAlbum(); as al) {
+          <span class="sep">&rsaquo;</span>
+          <button type="button" class="crumb active" (click)="filterAlbum.set(null)" title="Remove album filter">
+            Album: {{ al }} &times;
+          </button>
+        }
+        @if (filterGenre(); as g) {
+          <span class="sep">&rsaquo;</span>
+          <button type="button" class="crumb active" (click)="filterGenre.set(null)" title="Remove genre filter">
+            Genre: {{ g }} &times;
+          </button>
+        }
+      </div>
+
       <div class="search-box">
         <input
           type="text"
           [value]="query()"
           (input)="query.set($any($event.target).value)"
-          placeholder="Search artist, title, album, year or genre..."
+          placeholder="Search Library"
         />
         @if (query()) {
           <button class="clear" type="button" (click)="query.set('')">&times;</button>
         }
       </div>
-      <span class="count">{{ filtered().length }} songs</span>
     </div>
 
-    <div class="table-wrap">
+    <!-- Tabla densa tipo Windows Explorer -->
+    <div class="grid-box">
       <div class="row head">
-        <button class="col" (click)="sort('artist')">
-          Artist @if (sortBy() === 'artist') { <span>{{ sortDir() === 1 ? '↑' : '↓' }}</span> }
+        <button type="button" class="col" (click)="sort('title')">
+          <span>Name</span>
+          @if (sortBy() === 'title') { <span class="arrow">{{ sortDir() === 1 ? '▲' : '▼' }}</span> }
         </button>
-        <button class="col" (click)="sort('title')">
-          Title @if (sortBy() === 'title') { <span>{{ sortDir() === 1 ? '↑' : '↓' }}</span> }
+        <button type="button" class="col" (click)="sort('artist')">
+          <span>Artist</span>
+          @if (sortBy() === 'artist') { <span class="arrow">{{ sortDir() === 1 ? '▲' : '▼' }}</span> }
         </button>
-        <button class="col" (click)="sort('album')">
-          Album @if (sortBy() === 'album') { <span>{{ sortDir() === 1 ? '↑' : '↓' }}</span> }
+        <button type="button" class="col" (click)="sort('album')">
+          <span>Album</span>
+          @if (sortBy() === 'album') { <span class="arrow">{{ sortDir() === 1 ? '▲' : '▼' }}</span> }
         </button>
-        <button class="col num" (click)="sort('year')">
-          Year @if (sortBy() === 'year') { <span>{{ sortDir() === 1 ? '↑' : '↓' }}</span> }
+        <button type="button" class="col num" (click)="sort('year')">
+          <span>Year</span>
+          @if (sortBy() === 'year') { <span class="arrow">{{ sortDir() === 1 ? '▲' : '▼' }}</span> }
         </button>
-        <button class="col" (click)="sort('genre')">
-          Genre @if (sortBy() === 'genre') { <span>{{ sortDir() === 1 ? '↑' : '↓' }}</span> }
+        <button type="button" class="col" (click)="sort('genre')">
+          <span>Genre</span>
+          @if (sortBy() === 'genre') { <span class="arrow">{{ sortDir() === 1 ? '▲' : '▼' }}</span> }
         </button>
-        <button class="col num" (click)="sort('duration')">
-          Duration @if (sortBy() === 'duration') { <span>{{ sortDir() === 1 ? '↑' : '↓' }}</span> }
+        <button type="button" class="col num" (click)="sort('duration')">
+          <span>Duration</span>
+          @if (sortBy() === 'duration') { <span class="arrow">{{ sortDir() === 1 ? '▲' : '▼' }}</span> }
         </button>
       </div>
 
       <div class="body">
         @if (loading() && tracks().length === 0) {
-          <p class="empty">Scanning music folder…</p>
+          <div class="empty">Scanning music folder…</div>
         } @else if (filtered().length === 0) {
-          <p class="empty">No songs found.</p>
+          <div class="empty">
+            This folder is empty.
+            @if (hasFilters()) {
+              <button type="button" class="link-reset" (click)="clearAllFilters()">Clear filters</button>
+            }
+          </div>
         } @else {
           @for (t of filtered(); track t.path) {
-            <button
-              type="button"
+            <div
               class="row item"
+              [class.selected]="selectedPath() === t.path"
               [class.playing]="playingPath() === t.path"
               (click)="play(t)"
               [title]="t.path"
             >
-              <span class="cell artist">{{ t.artist || '—' }}</span>
-              <span class="cell title">{{ t.title }}</span>
-              <span class="cell album">{{ t.album || '—' }}</span>
-              <span class="cell num">{{ t.year || '—' }}</span>
-              <span class="cell genre">{{ t.genre || '—' }}</span>
-              <span class="cell num">{{ formatDuration(t.duration) }}</span>
-            </button>
+              <span class="cell name">
+                <span class="ext-tag">{{ t.ext }}</span>
+                <span class="txt">{{ t.title }}</span>
+              </span>
+
+              <span class="cell">
+                @if (t.artist) {
+                  <button
+                    type="button"
+                    class="filter-link"
+                    [class.is-filtered]="filterArtist() === t.artist"
+                    (click)="toggleArtist(t.artist, $event)"
+                    title="Filter by artist"
+                  >{{ t.artist }}</button>
+                } @else {
+                  <span class="muted">—</span>
+                }
+              </span>
+
+              <span class="cell">
+                @if (t.album) {
+                  <button
+                    type="button"
+                    class="filter-link"
+                    [class.is-filtered]="filterAlbum() === t.album"
+                    (click)="toggleAlbum(t.album, $event)"
+                    title="Filter by album"
+                  >{{ t.album }}</button>
+                } @else {
+                  <span class="muted">—</span>
+                }
+              </span>
+
+              <span class="cell num muted">{{ t.year || '' }}</span>
+
+              <span class="cell">
+                @if (t.genre) {
+                  <button
+                    type="button"
+                    class="filter-link"
+                    [class.is-filtered]="filterGenre() === t.genre"
+                    (click)="toggleGenre(t.genre, $event)"
+                    title="Filter by genre"
+                  >{{ t.genre }}</button>
+                }
+              </span>
+
+              <span class="cell num muted">{{ formatDuration(t.duration) }}</span>
+            </div>
           }
         }
       </div>
+    </div>
+
+    <!-- Barra de estado inferior tipo Explorer -->
+    <div class="status-bar">
+      <span>{{ filtered().length }} items</span>
+      <span class="pipe">|</span>
+      <span>Total duration: {{ totalDuration() }}</span>
+      @if (hasFilters()) {
+        <span class="pipe">|</span>
+        <button type="button" class="link-reset" (click)="clearAllFilters()">Reset view</button>
+      }
     </div>
   </div>
 </app-page>
