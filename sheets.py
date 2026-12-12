@@ -769,3 +769,145 @@ def update_tracks_marked(name: str, edits: list[tuple[str, int, bool]]):
         'valueInputOption': 'USER_ENTERED',
         'data': data
     }))
+
+def find_album_in_sheets(album_name: str):
+    """Busca un album (ej. 'Thunderdome 7') en la pestana Releases / volumenes y devuelve sus datos."""
+    target = album_name.strip()
+    if not target:
+        return None
+    target_low = target.lower()
+
+    m_vol = re.match(r"^(.*?)[\s\-:]+(\d+)$", target)
+    series_guess = m_vol.group(1).strip().lower() if m_vol else ""
+    vol_num_guess = m_vol.group(2) if m_vol else ""
+
+    def parse_releases_rows(sname: str, rel_rows: list, vol_rows: list | None = None) -> dict | None:
+        # 1) Si tenemos las filas de V <num>, mirar I1:L1 primero
+        if vol_rows:
+            header = vol_rows[0] if vol_rows else []
+            official_title = (header[COL_ALBUM] if len(header) > COL_ALBUM else "").strip() or target
+            year = (header[COL_YEAR] if len(header) > COL_YEAR else "").strip()
+            cover_url = (header[COL_COVER] if len(header) > COL_COVER else "").strip()
+            back_url = (header[COL_BACK] if len(header) > COL_BACK else "").strip()
+            total_tracks = sum(
+                1 for r in vol_rows[1:]
+                if len(r) > COL_TITLE and (str(r[COL_ARTIST]).strip() or str(r[COL_TITLE]).strip())
+            )
+            # Completar portada o año desde Releases si faltan en I1:L1
+            if rel_rows and vol_num_guess.isdigit():
+                idx = int(vol_num_guess)
+                if 1 <= idx < len(rel_rows):
+                    rrow = rel_rows[idx]
+                    if not cover_url and len(rrow) > 2:
+                        m_img = IMAGE_URL_RE.search(str(rrow[2]))
+                        if m_img:
+                            cover_url = m_img.group(1)
+                    if not year and len(rrow) > 1:
+                        year = str(rrow[1]).strip()
+                    if official_title == target and len(rrow) > 0 and str(rrow[0]).strip():
+                        official_title = str(rrow[0]).strip()
+            return {
+                "series": sname,
+                "title": official_title,
+                "year": year,
+                "cover_url": cover_url,
+                "back_cover_url": back_url,
+                "total_tracks": total_tracks,
+            }
+
+        # 2) Si no, buscar por indice de volumen o nombre exacto en Releases
+        if rel_rows:
+            if vol_num_guess.isdigit() and (slow == series_guess or target_low.startswith(slow + " ")):
+                idx = int(vol_num_guess)
+                if 1 <= idx < len(rel_rows):
+                    rrow = rel_rows[idx]
+                    r_alb = str(rrow[0]).strip() if len(rrow) > 0 else target
+                    r_year = str(rrow[1]).strip() if len(rrow) > 1 else ""
+                    m_img = IMAGE_URL_RE.search(str(rrow[2]) if len(rrow) > 2 else "")
+                    return {
+                        "series": sname,
+                        "title": r_alb or target,
+                        "year": r_year,
+                        "cover_url": m_img.group(1) if m_img else "",
+                        "back_cover_url": "",
+                        "total_tracks": 0,
+                    }
+            for rrow in rel_rows[1:]:
+                r_alb = str(rrow[0]).strip() if len(rrow) > 0 else ""
+                if r_alb.lower() == target_low:
+                    r_year = str(rrow[1]).strip() if len(rrow) > 1 else ""
+                    m_img = IMAGE_URL_RE.search(str(rrow[2]) if len(rrow) > 2 else "")
+                    return {
+                        "series": sname,
+                        "title": r_alb,
+                        "year": r_year,
+                        "cover_url": m_img.group(1) if m_img else "",
+                        "back_cover_url": "",
+                        "total_tracks": 0,
+                    }
+        return None
+
+    # 1. Revisar copias locales .xlsx
+    for p in bootstrap.PLAYLISTS_DIR.glob("*.xlsx"):
+        sname = p.stem
+        slow = sname.lower()
+        if series_guess and slow != series_guess and not target_low.startswith(slow):
+            continue
+        try:
+            wb = openpyxl.load_workbook(p, read_only=True)
+            rel_rows = [[_cell_text(c) for c in row] for row in wb[RELEASES_SHEET].iter_rows(values_only=True)] if RELEASES_SHEET in wb.sheetnames else []
+            vol_rows = None
+            if vol_num_guess:
+                for vt in wb.sheetnames:
+                    if vt != RELEASES_SHEET and (m := re.search(r"\d+", vt)) and m.group(0) == vol_num_guess:
+                        vol_rows = [[_cell_text(c) for c in row] for row in wb[vt].iter_rows(values_only=True)]
+                        break
+            wb.close()
+            res = parse_releases_rows(sname, rel_rows, vol_rows)
+            if res:
+                return res
+        except Exception:
+            continue
+
+    # 2. Revisar Google Sheets (pidiendo formulas para leer =IMAGE("..."))
+    try:
+        client = setup_gspread()
+        if not client:
+            return None
+        for f in _list_sheets(client):
+            sname = f["name"]
+            slow = sname.lower()
+            if series_guess and slow != series_guess and not target_low.startswith(slow):
+                continue
+            try:
+                sh = _read_with_retry(lambda fid=f["id"]: client.open_by_key(fid))
+                titles = [ws.title for ws in _read_with_retry(lambda: sh.worksheets())]
+                ranges = []
+                has_rel = RELEASES_SHEET in titles
+                if has_rel:
+                    ranges.append(f"'{RELEASES_SHEET}'!A1:C100")
+                vol_title = None
+                if vol_num_guess and (slow == series_guess or target_low.startswith(slow + " ")):
+                    for vt in titles:
+                        if vt != RELEASES_SHEET and (m := re.search(r"\d+", vt)) and m.group(0) == vol_num_guess:
+                            vol_title = vt
+                            ranges.append(f"'{vt}'!A1:L120")
+                            break
+                if not ranges:
+                    continue
+                batch = _read_with_retry(lambda: sh.values_batch_get(ranges, params={"valueRenderOption": "FORMULA"}))
+                vr = batch.get("valueRanges", [])
+                idx = 0
+                rel_rows = vr[idx].get("values", []) if has_rel and idx < len(vr) else []
+                if has_rel:
+                    idx += 1
+                vol_rows = vr[idx].get("values", []) if vol_title and idx < len(vr) else None
+                res = parse_releases_rows(sname, rel_rows, vol_rows)
+                if res:
+                    return res
+            except Exception:
+                continue
+    except Exception:
+        return None
+
+    return None

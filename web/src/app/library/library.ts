@@ -3,7 +3,7 @@ import { AlbumInfo, Api, LibraryTrack } from '../api';
 import { Page } from '../page/page';
 
 type SortKey = 'name' | 'duration' | 'album' | 'year' | 'genre';
-type FilterType = 'artist' | 'album' | 'genre';
+type FilterType = 'artist' | 'album' | 'genre' | 'series';
 
 @Component({
   imports: [Page],
@@ -57,8 +57,17 @@ export class Library implements OnInit {
 
     let list = this.tracks();
 
-    if (filter) {
-      list = list.filter(t => t[filter.type] === filter.value);
+      if (filter) {
+      if (filter.type === 'series') {
+        const sLow = filter.value.toLowerCase();
+        list = list.filter(t => {
+          const alb = (t.album || '').toLowerCase();
+          return alb === sLow || alb.startsWith(sLow + ' ') || alb.startsWith(sLow + ' -') || alb.startsWith(sLow + ':');
+        });
+      } else {
+        const field = filter.type;
+        list = list.filter(t => t[field] === filter.value);
+      }
     }
     if (q) {
       list = list.filter(t =>

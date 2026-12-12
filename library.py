@@ -149,83 +149,96 @@ def _save_album_cache(cache: dict) -> None:
 def _clean_discogs_name(name: str) -> str:
     return re.sub(r"\s*\(\d+\)$", "", (name or "")).strip()
 
-def get_album_info(album: str, artist: str = "", token: str = "") -> dict:
-    key = f"{album.strip().lower()}::{artist.strip().lower()}"
+def _extract_numbers(text: str) -> list[str]:
+    return re.findall(r"\d+", text or "")
+
+
+def _find_local_series(album: str) -> str:
+    """Busca si el álbum pertenece a alguna playlist/serie local por prefijo o coincidencia."""
+    try:
+        import sheets
+        alb_low = album.strip().lower()
+        best_match = ""
+        for p in sheets.list_playlists(details=False):
+            pname = (p.get("name") or "").strip()
+            plow = pname.lower()
+            if plow and (alb_low == plow or alb_low.startswith(plow + " ") or alb_low.startswith(plow + " -") or alb_low.startswith(plow + ":")):
+                if len(pname) > len(best_match):
+                    best_match = pname
+        return best_match
+    except Exception:
+        return ""
+
+
+def get_album_info(album: str, artist: str = "", year_hint: str = "", token: str = "") -> dict:
+    import sheets
+
+    key = f"v5::{album.strip().lower()}::{artist.strip().lower()}::{year_hint.strip()}"
     cache = _load_album_cache()
     if key in cache:
         return cache[key]
 
-    query = f"{artist} - {album}" if artist and artist.lower() not in ("various", "various artists") else album
-    data = discogs.search(query=query, type_="release", token=token, per_page=15)
-    results = data.get("results") or []
+    try:
+        sheet_hit = sheets.find_album_in_sheets(album)
+    except Exception:
+        sheet_hit = None
 
-    if not results and query != album:
-        data = discogs.search(release_title=album, type_="release", token=token, per_page=15)
+    title = (sheet_hit["title"] if sheet_hit and sheet_hit.get("title") else album).strip()
+    year = (sheet_hit["year"] if sheet_hit and sheet_hit.get("year") else year_hint).strip()
+    series = sheet_hit["series"] if sheet_hit and sheet_hit.get("series") else ""
+
+    rel = {}
+    try:
+        data = discogs.search(release_title=title, type_="release", token=token, per_page=10)
         results = data.get("results") or []
-
-    if not results:
-        info = {"found": False, "title": album}
-        cache[key] = info
-        _save_album_cache(cache)
-        return info
-
-    target = album.strip().lower()
-
-    def score(r: dict) -> int:
-        raw_title = (r.get("title") or "").lower()
-        parts = raw_title.split(" - ", 1)
-        rel_title = parts[1].strip() if len(parts) == 2 else raw_title
-        fmts = {f.lower() for f in (r.get("format") or [])}
-        s = 0
-        if rel_title == target:
-            s += 100
-        elif target in rel_title:
-            s += 40
-        if "cd" in fmts:
-            s += 20
-        if "compilation" in fmts:
-            s += 10
-        return s
-
-    best = max(results, key=score)
-    rel = discogs.release(best["id"], token=token)
+        # Preferir el que coincida en año o formato CD
+        best = next(
+            (r for r in results if year and str(r.get("year") or "") == year),
+            results[0] if results else None,
+        )
+        if best:
+            rel = discogs.release(best["id"], token=token)
+    except Exception:
+        rel = {}
 
     images = rel.get("images") or []
-    cover_url = next((img.get("uri") for img in images if img.get("type") == "primary" and img.get("uri")), "")
-    if not cover_url and images:
-        cover_url = images[0].get("uri") or ""
-    back_url = next((img.get("uri") for img in images if img.get("type") == "secondary" and img.get("uri")), "")
+    discogs_cover = next((img.get("uri") for img in images if img.get("type") == "primary" and img.get("uri")), "")
+    if not discogs_cover and images:
+        discogs_cover = images[0].get("uri") or ""
+    discogs_back = next((img.get("uri") for img in images if img.get("type") == "secondary" and img.get("uri")), "")
+
+    cover_url = (sheet_hit.get("cover_url") if sheet_hit else "") or discogs_cover
+    back_url = (sheet_hit.get("back_cover_url") if sheet_hit else "") or discogs_back
 
     artists_raw = rel.get("artists") or []
     artist_names = [_clean_discogs_name(a.get("name", "")) for a in artists_raw if a.get("name")]
     display_artist = ", ".join(dict.fromkeys(artist_names)) or artist
 
     labels_raw = rel.get("labels") or []
-    label_name = ""
-    catno = ""
-    if labels_raw:
-        label_name = _clean_discogs_name(labels_raw[0].get("name", ""))
-        raw_cat = (labels_raw[0].get("catno") or "").strip()
-        catno = "" if raw_cat.lower() == "none" else raw_cat
+    label_name = _clean_discogs_name(labels_raw[0].get("name", "")) if labels_raw else ""
+    raw_cat = (labels_raw[0].get("catno") or "").strip() if labels_raw else ""
+    catno = "" if raw_cat.lower() == "none" else raw_cat
 
-    formats_raw = rel.get("formats") or []
     formats = []
-    for f in formats_raw:
+    for f in (rel.get("formats") or []):
         fname = f.get("name", "")
         qty = str(f.get("qty") or "1")
         if fname:
             formats.append(f"{qty}×{fname}" if qty != "1" else fname)
 
     tracklist = rel.get("tracklist") or []
-    total_tracks = sum(1 for t in tracklist if (t.get("type_") or "track") == "track")
+    discogs_tracks = sum(1 for t in tracklist if (t.get("type_") or "track") == "track")
+    total_tracks = (sheet_hit.get("total_tracks") if sheet_hit and sheet_hit.get("total_tracks") else discogs_tracks)
 
-    year = rel.get("year")
+    year_val = year or (str(rel.get("year")) if rel.get("year") and str(rel.get("year")) != "0" else "")
+
     info = {
-        "found": True,
+        "found": bool(sheet_hit or rel),
         "id": rel.get("id"),
-        "title": rel.get("title") or album,
+        "title": title,
         "artist": display_artist,
-        "year": str(year) if year and str(year) != "0" else "",
+        "series": series,
+        "year": year_val,
         "country": rel.get("country") or "",
         "label": label_name,
         "catno": catno,

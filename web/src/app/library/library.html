@@ -4,13 +4,14 @@
 
   <div class="explorer">
     <!-- Barra de ruta / filtro activo + buscador -->
+    <!-- Barra de ruta / filtro activo + buscador -->
     <div class="nav-bar">
       <div class="breadcrumbs">
         <button type="button" class="crumb root" (click)="clearAllFilters()">All Music</button>
         @if (activeFilter(); as f) {
           <span class="sep">&rsaquo;</span>
           <button type="button" class="crumb active" (click)="activeFilter.set(null)" title="Remove filter">
-            {{ f.type === 'artist' ? 'Artist' : f.type === 'album' ? 'Album' : 'Genre' }}: {{ f.value }} &times;
+            {{ f.type === 'artist' ? 'Artist' : f.type === 'album' ? 'Album' : f.type === 'series' ? 'Series' : 'Genre' }}: {{ f.value }} &times;
           </button>
         }
       </div>
@@ -87,26 +88,27 @@
           </div>
 
           <div class="album-meta">
-            <div class="am-top">
-              <div class="am-headings">
-                <h2 class="am-title">{{ albumData()?.title || f.value }}</h2>
-                @if (albumData()?.artist; as art) {
-                  <button type="button" class="am-artist" (click)="toggleFilter('artist', art, $event)" title="Filter by artist">
-                    {{ art }}
-                  </button>
-                }
-              </div>
+            <div class="am-left">
+              <h2 class="am-title">{{ albumData()?.title || f.value }}</h2>
 
-              @if (albumData()?.discogs_url; as url) {
-                <button type="button" class="am-discogs-btn" (click)="api.openUrl(url)">Discogs &nearr;</button>
+              @if (albumData()?.artist; as art) {
+                <button type="button" class="am-artist" (click)="toggleFilter('artist', art, $event)" title="Filter by artist">
+                  {{ art }}
+                </button>
               }
-            </div>
 
-            @if (albumLoading()) {
-              <div class="am-loading">Fetching release info from Discogs…</div>
-            } @else if (albumData(); as d) {
-              @if (d.found) {
-                <div class="am-grid">
+              @if (albumLoading()) {
+                <div class="am-loading">Fetching release info from Discogs…</div>
+              } @else if (albumData(); as d) {
+                <div class="am-stack">
+                  @if (d.series) {
+                    <div class="am-kv">
+                      <span class="k">Series:</span>
+                      <button type="button" class="am-series-link" (click)="toggleFilter('series', d.series!, $event)" title="Filter by series">
+                        {{ d.series }}
+                      </button>
+                    </div>
+                  }
                   @if (d.year) {
                     <div class="am-kv"><span class="k">Year:</span><span class="v">{{ d.year }}</span></div>
                   }
@@ -127,17 +129,19 @@
                   }
                 </div>
               }
-            }
+            </div>
 
-            <div class="am-local">
-              <span class="k">Local:</span>
-              <span class="v">
-                {{ albumTracks().length }}
-                @if (albumData()?.total_tracks) {
-                  / {{ albumData()!.total_tracks }}
-                }
-                tracks downloaded
-              </span>
+            <div class="am-right">
+              @if (albumData()?.discogs_url; as url) {
+                <button type="button" class="am-discogs-btn" (click)="api.openUrl(url)">Discogs &nearr;</button>
+              }
+
+              <div class="am-local">
+                <span class="k">Local:</span>
+                <span class="v">
+                  {{ albumTracks().length }}@if (albumData()?.total_tracks) { / {{ albumData()!.total_tracks }}} tracks
+                </span>
+              </div>
             </div>
           </div>
         </div>

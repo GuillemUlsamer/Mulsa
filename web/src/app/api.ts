@@ -70,6 +70,7 @@ export interface AlbumInfo {
     id?: number;
     title: string;
     artist?: string;
+    series?: string;
     year?: string;
     country?: string;
     label?: string;
