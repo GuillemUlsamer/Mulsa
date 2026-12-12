@@ -50,9 +50,9 @@ export class Library implements OnInit {
       if (key === 'name') {
         const nameA = a.artist ? `${a.artist} - ${a.title}` : a.title;
         const nameB = b.artist ? `${b.artist} - ${b.title}` : b.title;
-        return nameA.localeCompare(nameB, undefined, { sensitivity: 'base' }) * dir;
+        return nameA.localeCompare(nameB, undefined, { sensitivity: 'base', numeric: true }) * dir;
       }
-      return a[key].localeCompare(b[key], undefined, { sensitivity: 'base' }) * dir;
+      return a[key].localeCompare(b[key], undefined, { sensitivity: 'base', numeric: true }) * dir;
     });
   });
 
