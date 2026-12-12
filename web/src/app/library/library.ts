@@ -1,5 +1,5 @@
-import { Component, computed, inject, OnInit, signal } from '@angular/core';
-import { Api, LibraryTrack } from '../api';
+import { Component, computed, effect, inject, OnInit, signal, untracked } from '@angular/core';
+import { AlbumInfo, Api, LibraryTrack } from '../api';
 import { Page } from '../page/page';
 
 type SortKey = 'name' | 'duration' | 'album' | 'year' | 'genre';
@@ -20,10 +20,34 @@ export class Library implements OnInit {
 
   activeFilter = signal<{ type: FilterType; value: string } | null>(null);
 
+  // Estado de la ficha de álbum
+  albumData = signal<AlbumInfo | null>(null);
+  albumLoading = signal(false);
+  albumFlipped = signal(false);
+  coverFailed = signal(false);
+  backFailed = signal(false);
+  private albumCache = new Map<string, AlbumInfo>();
+
   sortBy = signal<SortKey>('name');
   sortDir = signal<1 | -1>(1);
   selectedPath = signal<string | null>(null);
   playingPath = signal<string | null>(null);
+
+  isAlbumView = computed(() => this.activeFilter()?.type === 'album');
+
+  constructor() {
+    effect(() => {
+      const f = this.activeFilter();
+      untracked(() => {
+        if (f?.type === 'album') {
+          this.loadAlbum(f.value);
+        } else {
+          this.albumData.set(null);
+          this.albumFlipped.set(false);
+        }
+      });
+    });
+  }
 
   filtered = computed(() => {
     const q = this.query().trim().toLowerCase();
@@ -56,6 +80,13 @@ export class Library implements OnInit {
     });
   });
 
+  // Pistas locales pertenecientes al álbum filtrado (sin afectar por búsqueda de texto)
+  albumTracks = computed(() => {
+    const f = this.activeFilter();
+    if (f?.type !== 'album') return [];
+    return this.tracks().filter(t => t.album === f.value);
+  });
+
   totalDuration = computed(() => {
     const total = this.filtered().reduce((acc, t) => acc + (t.duration || 0), 0);
     const h = Math.floor(total / 3600);
@@ -81,6 +112,38 @@ export class Library implements OnInit {
         this.loading.set(false);
       },
       error: () => this.loading.set(false),
+    });
+  }
+
+  private loadAlbum(albumName: string) {
+    this.albumFlipped.set(false);
+    this.coverFailed.set(false);
+    this.backFailed.set(false);
+
+    const cached = this.albumCache.get(albumName);
+    if (cached) {
+      this.albumData.set(cached);
+      this.albumLoading.set(false);
+      return;
+    }
+
+    const local = this.tracks().filter(t => t.album === albumName);
+    const distinctArtists = [...new Set(local.map(t => t.artist).filter(Boolean))];
+    const artistHint = distinctArtists.length === 1 ? distinctArtists[0] : 'Various';
+
+    this.albumData.set(null);
+    this.albumLoading.set(true);
+    this.api.albumInfo(albumName, artistHint).subscribe({
+      next: info => {
+        this.albumCache.set(albumName, info);
+        if (this.activeFilter()?.type === 'album' && this.activeFilter()?.value === albumName) {
+          this.albumData.set(info);
+        }
+        this.albumLoading.set(false);
+      },
+      error: () => {
+        this.albumLoading.set(false);
+      },
     });
   }
 

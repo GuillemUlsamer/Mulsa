@@ -35,6 +35,9 @@ app.mount("/", StaticFiles(directory=WEB_DIR, html=True), name="web")
 
 window = None  # se setea desde main.py
 
+_album_covers = {}
+_album_backs = {}
+
 # ---------- eventos (SSE) ----------
 # Cada navegador conectado a /events tiene su propia cola. El handler de log.py mete
 # cada evento en todas las colas; el endpoint /events saca de la suya y lo escribe.
@@ -634,3 +637,38 @@ def play_library_track(body: dict):
     except OSError as e:
         raise HTTPException(500, f"Could not open player: {e}")
     return {"status": "playing"}
+
+@api.get("/library/album")
+def get_library_album(name: str, artist: str = ""):
+    if not name.strip():
+        raise HTTPException(400, "Album name is required.")
+    token = _config().get("discogs_token", "")
+    try:
+        info = library.get_album_info(name.strip(), artist.strip(), token=token)
+    except Exception as e:
+        raise HTTPException(502, f"Discogs error: {e}")
+
+    key = name.strip()
+    cover_url = info.pop("cover_url", "")
+    back_url = info.pop("back_cover_url", "")
+    if cover_url:
+        _album_covers[key] = cover_url
+    if back_url:
+        _album_backs[key] = back_url
+    info["has_cover"] = bool(cover_url)
+    info["has_back_cover"] = bool(back_url)
+    return info
+
+@api.get("/library/album/cover")
+def get_library_album_cover(name: str):
+    url = _album_covers.get(name.strip())
+    if not url:
+        raise HTTPException(404, "Album has no cover")
+    return Response(content=sheets.fetch_image(url), media_type="image/jpeg")
+
+@api.get("/library/album/back-cover")
+def get_library_album_back_cover(name: str):
+    url = _album_backs.get(name.strip())
+    if not url:
+        raise HTTPException(404, "Album has no back cover")
+    return Response(content=sheets.fetch_image(url), media_type="image/jpeg")

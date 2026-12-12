@@ -28,6 +28,122 @@
       </div>
     </div>
 
+    <!-- Ficha compacta de álbum cuando se filtra por Album -->
+    @if (activeFilter(); as f) {
+      @if (f.type === 'album') {
+        <div class="album-hero">
+          <div class="case-col">
+            <div class="mini-stage">
+              <div class="mini-case" [class.is-flipped]="albumFlipped()" (click)="albumFlipped.set(!albumFlipped())" title="Click to flip case">
+                <div class="edge t"></div><div class="edge b"></div><div class="edge l"></div><div class="edge r"></div>
+
+                <!-- Cara delantera -->
+                <div class="face front">
+                  @if (albumData()?.has_cover && !coverFailed()) {
+                    <img class="blur" [src]="api.albumCoverUrl(f.value)" alt="" />
+                    <img [src]="api.albumCoverUrl(f.value)" [alt]="f.value" (error)="coverFailed.set(true)" />
+                  } @else {
+                    <div class="no-cover">
+                      <span class="nc-title">{{ f.value }}</span>
+                      @if (albumLoading()) { <span class="nc-sub">Loading…</span> }
+                    </div>
+                  }
+                  <div class="hinge"></div>
+                </div>
+
+                <!-- Cara trasera -->
+                <div class="face back">
+                  @if (albumData()?.has_back_cover && !backFailed()) {
+                    <img class="blur" [src]="api.albumBackCoverUrl(f.value)" alt="" />
+                    <img [src]="api.albumBackCoverUrl(f.value)" [alt]="f.value + ' back'" (error)="backFailed.set(true)" />
+                  } @else {
+                    <div class="mini-tracklist">
+                      <div class="mtl-head">{{ f.value }}</div>
+                      <div class="mtl-list">
+                        @for (lt of albumTracks(); track lt.path; let i = $index) {
+                          <div class="mtl-row">
+                            <span class="n">{{ i + 1 }}</span>
+                            <span class="t">{{ lt.artist ? lt.artist + ' – ' + lt.title : lt.title }}</span>
+                          </div>
+                        }
+                      </div>
+                    </div>
+                  }
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              class="mini-flip-btn"
+              [class.is-flipped]="albumFlipped()"
+              (click)="albumFlipped.set(!albumFlipped())"
+              [title]="albumFlipped() ? 'Show front cover' : 'Flip to back cover'"
+            >
+              <svg viewBox="0 0 32 20" width="20" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M16 4 A11 6 0 1 1 8 7.5" /><polyline points="4.2 8.7 8 7.5 7.9 11.5" />
+              </svg>
+            </button>
+          </div>
+
+          <div class="album-meta">
+            <div class="am-top">
+              <div class="am-headings">
+                <h2 class="am-title">{{ albumData()?.title || f.value }}</h2>
+                @if (albumData()?.artist; as art) {
+                  <button type="button" class="am-artist" (click)="toggleFilter('artist', art, $event)" title="Filter by artist">
+                    {{ art }}
+                  </button>
+                }
+              </div>
+
+              @if (albumData()?.discogs_url; as url) {
+                <button type="button" class="am-discogs-btn" (click)="api.openUrl(url)">Discogs &nearr;</button>
+              }
+            </div>
+
+            @if (albumLoading()) {
+              <div class="am-loading">Fetching release info from Discogs…</div>
+            } @else if (albumData(); as d) {
+              @if (d.found) {
+                <div class="am-grid">
+                  @if (d.year) {
+                    <div class="am-kv"><span class="k">Year:</span><span class="v">{{ d.year }}</span></div>
+                  }
+                  @if (d.country) {
+                    <div class="am-kv"><span class="k">Country:</span><span class="v">{{ d.country }}</span></div>
+                  }
+                  @if (d.label) {
+                    <div class="am-kv"><span class="k">Label:</span><span class="v">{{ d.label }}</span></div>
+                  }
+                  @if (d.catno) {
+                    <div class="am-kv"><span class="k">Cat. no.:</span><span class="v">{{ d.catno }}</span></div>
+                  }
+                  @if (d.format) {
+                    <div class="am-kv"><span class="k">Format:</span><span class="v">{{ d.format }}</span></div>
+                  }
+                  @if (d.styles?.length) {
+                    <div class="am-kv"><span class="k">Style:</span><span class="v">{{ d.styles!.join(', ') }}</span></div>
+                  }
+                </div>
+              }
+            }
+
+            <div class="am-local">
+              <span class="k">Local:</span>
+              <span class="v">
+                {{ albumTracks().length }}
+                @if (albumData()?.total_tracks) {
+                  / {{ albumData()!.total_tracks }}
+                }
+                tracks downloaded
+              </span>
+            </div>
+          </div>
+        </div>
+      }
+    }
+
     <!-- Tabla densa tipo Windows Explorer -->
     <div class="grid-box">
       <div class="row head">

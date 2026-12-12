@@ -65,6 +65,24 @@ export interface LibraryTrack {
     ext: string;
 }
 
+export interface AlbumInfo {
+    found: boolean;
+    id?: number;
+    title: string;
+    artist?: string;
+    year?: string;
+    country?: string;
+    label?: string;
+    catno?: string;
+    genres?: string[];
+    styles?: string[];
+    format?: string;
+    total_tracks?: number;
+    discogs_url?: string;
+    has_cover?: boolean;
+    has_back_cover?: boolean;
+}
+
 @Injectable({ providedIn: 'root' })
 export class Api {
     private http = inject(HttpClient);
@@ -192,6 +210,15 @@ export class Api {
     }
     playTrack(path: string) {
         return this.http.post(`${this.base}/library/play`, { path });
+    }
+    albumInfo(name: string, artist = '') {
+        return this.http.get<AlbumInfo>(`${this.base}/library/album`, { params: { name, artist } });
+    }
+    albumCoverUrl(name: string) {
+        return `${this.base}/library/album/cover?name=${encodeURIComponent(name)}`;
+    }
+    albumBackCoverUrl(name: string) {
+        return `${this.base}/library/album/back-cover?name=${encodeURIComponent(name)}`;
     }
     events(): Observable<LogEvent> {
         return new Observable(subscriber => {
