@@ -53,10 +53,10 @@ LISTEN_PORT = 50300
 YML_VERSION = 3
 GITHUB_LATEST = 'https://api.github.com/repos/slskd/slskd/releases/latest'
 
-def inbox_dir(music_dir):
+def inbox_dir():
     return SLSKD_APP_DIR / '_slskd_inbox'
 
-def incomplete_dir(music_dir):
+def incomplete_dir():
     return SLSKD_APP_DIR / '_slskd_incomplete'
 
 def is_configured():
