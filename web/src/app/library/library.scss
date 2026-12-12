@@ -1,9 +1,22 @@
+:host {
+  display: block;
+  height: 100%;
+
+  ::ng-deep app-page .content {
+    padding-top: 14px;
+    padding-bottom: 18px;
+  }
+
+  ::ng-deep app-page footer.bottom {
+    display: none;
+  }
+}
+
 .explorer {
   display: flex;
   flex-direction: column;
-  flex: 1;
+  height: 100%;
   min-height: 0;
-  margin-top: 8px;
   border: 1px solid #9ea4b0;
   background: #ffffff;
   color: #16181d;
@@ -49,6 +62,7 @@
     font-size: 12px;
     padding: 1px 4px;
     cursor: pointer;
+    outline: none;
 
     &:hover {
       background: #e5f1fb;
@@ -62,7 +76,7 @@
     &.active {
       background: #cce8ff;
       outline: 1px solid #99d1ff;
-      max-width: 220px;
+      max-width: 240px;
       overflow: hidden;
       text-overflow: ellipsis;
     }
@@ -71,7 +85,8 @@
 
 .search-box {
   position: relative;
-  width: 230px;
+  width: 380px;
+  max-width: 45%;
   flex-shrink: 0;
 
   input {
@@ -153,6 +168,7 @@
     text-align: left;
     white-space: nowrap;
     overflow: hidden;
+    outline: none;
     box-sizing: border-box;
 
     &:last-child {
@@ -267,6 +283,7 @@
   padding: 0;
   cursor: pointer;
   text-align: left;
+  outline: none;
 
   &:hover {
     color: #005a9e;
@@ -277,6 +294,13 @@
     font-weight: 600;
     color: #005a9e;
   }
+}
+
+mark.hl {
+  background: #fff2a8;
+  color: inherit;
+  padding: 0;
+  border-radius: 0;
 }
 
 .empty {
@@ -293,6 +317,7 @@
   text-decoration: underline;
   cursor: pointer;
   padding: 0 2px;
+  outline: none;
 }
 
 .status-bar {
@@ -311,11 +336,4 @@
   .pipe {
     color: #b8bec8;
   }
-}
-
-mark.hl {
-  background: #fff2a8;
-  color: inherit;
-  padding: 0;
-  border-radius: 0;
 }
