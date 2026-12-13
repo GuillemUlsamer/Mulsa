@@ -1,5 +1,5 @@
-import { Component, computed, effect, inject, OnInit, signal, untracked } from '@angular/core';
-import { AlbumInfo, Api, ArtistAlias, ArtistInfo, ArtistRecommendation, LibraryTrack } from '../api';
+import { Component, computed, effect, inject, OnDestroy, OnInit, signal, untracked } from '@angular/core';
+import { AlbumInfo, AliasSyncStatus, Api, ArtistAlias, ArtistInfo, ArtistRecommendation, LibraryTrack } from '../api';
 import { Page } from '../page/page';
 
 type SortKey = 'name' | 'duration' | 'album' | 'year' | 'genre';
@@ -11,7 +11,7 @@ type FilterType = 'artist' | 'album' | 'genre' | 'series';
   styleUrl: './library.scss',
   templateUrl: './library.html',
 })
-export class Library implements OnInit {
+export class Library implements OnInit, OnDestroy {
   api = inject(Api);
 
   tracks = signal<LibraryTrack[]>([]);
@@ -21,6 +21,8 @@ export class Library implements OnInit {
   activeFilter = signal<{ type: FilterType; value: string; artistId?: number } | null>(null);
   artistIdentities = signal<Record<string, string[]>>({});
   unifyAliases = signal(true);
+  aliasSync = signal<AliasSyncStatus | null>(null);
+  private syncTimer: ReturnType<typeof setInterval> | null = null;
 
   // Estado de la ficha de álbum
   albumData = signal<AlbumInfo | null>(null);
@@ -166,9 +168,50 @@ export class Library implements OnInit {
 
   ngOnInit() {
     this.load();
-    this.api.artistIdentities().subscribe({
-      next: map => this.artistIdentities.set(map || {}),
+    this.api.artistIdentitiesSyncStatus().subscribe({
+      next: st => {
+        this.artistIdentities.set(st.identities || {});
+        this.aliasSync.set(st);
+        if (st.running) this.startSyncPolling();
+      },
     });
+  }
+
+  ngOnDestroy() {
+    this.stopSyncPolling();
+  }
+
+  startSyncAllAliases() {
+    if (this.aliasSync()?.running) return;
+    this.api.syncArtistIdentities().subscribe({
+      next: st => {
+        this.aliasSync.set(st);
+        this.artistIdentities.set(st.identities || {});
+        if (st.running) this.startSyncPolling();
+      },
+    });
+  }
+
+  private startSyncPolling() {
+    if (this.syncTimer) return;
+    this.syncTimer = setInterval(() => {
+      this.api.artistIdentitiesSyncStatus().subscribe({
+        next: st => {
+          this.aliasSync.set(st);
+          this.artistIdentities.set(st.identities || {});
+          if (!st.running) {
+            this.stopSyncPolling();
+          }
+        },
+      });
+    }, 1500);
+  }
+
+  private stopSyncPolling() {
+    if (this.syncTimer) {
+      clearInterval(this.syncTimer);
+      this.syncTimer = null;
+    }
   }
 
   load() {

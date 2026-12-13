@@ -2,6 +2,7 @@ import json
 import random
 import re
 import threading
+import time
 from pathlib import Path
 
 from mutagen.easyid3 import EasyID3
@@ -19,6 +20,13 @@ ARTIST_MAP_FILE = bootstrap.APP_DIR / "artist_identities.json"
 CACHE_FILE = bootstrap.CACHE_DIR / "library.json"
 AUDIO_EXTS = {".mp3", ".flac"}
 _lock = threading.Lock()
+_sync_lock = threading.Lock()
+_sync_state = {
+    "running": False,
+    "done": 0,
+    "total": 0,
+    "current": "",
+}
 
 # devuelve el primer valor limpio de una etiqueta de audio
 def _first_tag(tags, key):
@@ -646,3 +654,58 @@ def recommend_artist_release(name: str, artist_id: int | None = None, exclude_id
         "cover_url": cover_url,
         "discogs_url": discogs_url,
     }
+
+# devuelve el estado actual de la sincronizacion masiva de aliases
+def get_alias_sync_status() -> dict:
+    with _sync_lock:
+        return {**_sync_state, "identities": _load_artist_map()}
+
+# recorre en segundo plano los artistas locales pendientes para unificar sus aliases en Discogs
+def start_alias_sync(music_dir: str | Path, token: str = "") -> dict:
+    with _sync_lock:
+        if _sync_state["running"]:
+            return {**_sync_state, "identities": _load_artist_map()}
+
+    tracks = scan_library(music_dir)
+    by_artist = {}
+    for t in tracks:
+        a = (t.get("artist") or "").strip()
+        if not a:
+            continue
+        by_artist.setdefault(a.lower(), []).append(t)
+
+    known_map = _load_artist_map()
+    pending = []
+    for low, art_tracks in sorted(by_artist.items()):
+        if low in known_map:
+            continue
+        display = (art_tracks[0].get("artist") or "").strip()
+        pending.append((display, art_tracks))
+
+    if not pending:
+        return {"running": False, "done": 0, "total": 0, "current": "", "identities": known_map}
+
+    def _worker():
+        for idx, (display_name, art_tracks) in enumerate(pending, start=1):
+            with _sync_lock:
+                _sync_state["current"] = display_name
+                _sync_state["done"] = idx - 1
+            if display_name.lower() not in _load_artist_map():
+                try:
+                    get_artist_info(display_name, local_tracks=art_tracks, token=token)
+                except Exception as e:
+                    log.line(f"Alias sync error ({display_name}): {e}", "error")
+                time.sleep(1.1)
+        with _sync_lock:
+            _sync_state["running"] = False
+            _sync_state["done"] = len(pending)
+            _sync_state["current"] = ""
+
+    with _sync_lock:
+        _sync_state["running"] = True
+        _sync_state["done"] = 0
+        _sync_state["total"] = len(pending)
+        _sync_state["current"] = pending[0][0]
+
+    threading.Thread(target=_worker, daemon=True).start()
+    return {**_sync_state, "identities": known_map}

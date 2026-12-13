@@ -724,6 +724,18 @@ def get_library_artist(name: str, artist_id: int | None = None):
 def get_library_artist_identities():
     return library.get_artist_identities()
 
+# inicia la sincronizacion en segundo plano de aliases de artistas locales
+@api.post("/library/artist-identities/sync")
+def sync_library_artist_identities():
+    token = _config().get("discogs_token", "")
+    music_dir = _config().get("music_dir", str(bootstrap.DEFAULT_MUSIC_DIR))
+    return library.start_alias_sync(music_dir, token=token)
+
+# devuelve el progreso actual de la sincronizacion de aliases
+@api.get("/library/artist-identities/sync")
+def get_library_artist_identities_sync():
+    return library.get_alias_sync_status()
+
 # devuelve la foto cacheada de un artista de la libreria
 @api.get("/library/artist/photo")
 def get_library_artist_photo(name: str):

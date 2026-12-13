@@ -1,6 +1,25 @@
 <app-page heading="Library" [divided]="true">
-  <button back class="btn" (click)="api.go(['/'])">&lsaquo; Playlists</button>
-  <button actions class="btn" (click)="load()" [disabled]="loading()">Refresh</button>
+  @if (activeFilter()) {
+    <button back class="btn" (click)="clearAllFilters()">&lsaquo; All Music</button>
+  } @else {
+    <button back class="btn" (click)="api.go(['/'])">&lsaquo; Playlists</button>
+  }
+
+  <ng-container actions>
+    <button
+      class="btn"
+      (click)="startSyncAllAliases()"
+      [disabled]="aliasSync()?.running"
+      [title]="aliasSync()?.running ? 'Indexing ' + aliasSync()?.current : 'Scan all local artists on Discogs to unify their aliases'"
+    >
+      @if (aliasSync()?.running) {
+        Syncing {{ aliasSync()!.done }}/{{ aliasSync()!.total }}…
+      } @else {
+        Sync aliases
+      }
+    </button>
+    <button class="btn" (click)="load()" [disabled]="loading()">Refresh</button>
+  </ng-container>
 
   <div class="explorer">
     <!-- Barra de ruta / filtro activo + buscador -->
@@ -154,10 +173,10 @@
         </div>
       }
 
-      <!-- Ficha compacta de artista en 3 tercios iguales -->
+      <!-- Ficha compacta de artista en 3 secciones ajustadas al contenido -->
       @if (f.type === 'artist') {
         <div class="artist-hero">
-          <!-- Tercio 1: Foto + info y aliases -->
+          <!-- Sección 1: Foto + info y aliases -->
           <div class="art-third art-bio-third">
             <div class="artist-photo-box">
               @if (artistData()?.has_photo && !artistPhotoFailed()) {
@@ -224,7 +243,7 @@
             </div>
           </div>
 
-          <!-- Tercio 2: Botón random release + tarjeta con portada y detalles abajo -->
+          <!-- Sección 2: Botón random release + tarjeta con portada y detalles abajo -->
           <div class="art-third art-discover-third">
             <div class="art-discover-controls">
               <button
@@ -280,7 +299,7 @@
             }
           </div>
 
-          <!-- Tercio 3: Discogs arriba a la derecha + Local tracks abajo a la derecha -->
+          <!-- Sección 3: Discogs arriba a la derecha + Local tracks abajo a la derecha -->
           <div class="art-third art-actions-third">
             <div class="art-top-right">
               @if (artistData()?.discogs_url; as url) {

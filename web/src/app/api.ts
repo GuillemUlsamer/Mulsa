@@ -117,6 +117,14 @@ export interface ArtistRecommendation {
     discogs_url?: string;
 }
 
+export interface AliasSyncStatus {
+    running: boolean;
+    done: number;
+    total: number;
+    current: string;
+    identities: Record<string, string[]>;
+}
+
 @Injectable({ providedIn: 'root' })
 export class Api {
     private http = inject(HttpClient);
@@ -284,6 +292,12 @@ export class Api {
     }
     artistRecCoverUrl(id: number) {
         return `${this.base}/library/artist/rec-cover?id=${id}`;
+    }
+    syncArtistIdentities() {
+        return this.http.post<AliasSyncStatus>(`${this.base}/library/artist-identities/sync`, {});
+    }
+    artistIdentitiesSyncStatus() {
+        return this.http.get<AliasSyncStatus>(`${this.base}/library/artist-identities/sync`);
     }
     events(): Observable<LogEvent> {
         return new Observable(subscriber => {
