@@ -101,31 +101,39 @@
                 <div class="am-loading">Fetching release info from Discogs…</div>
               } @else if (albumData(); as d) {
                 <div class="am-stack">
-                  @if (d.series) {
-                    <div class="am-kv">
-                      <span class="k">Series:</span>
-                      <button type="button" class="am-series-link" (click)="toggleFilter('series', d.series!, $event)" title="Filter by series">
-                        {{ d.series }}
-                      </button>
+                  @if (d.series || d.year || d.country || d.label) {
+                    <div class="am-col">
+                      @if (d.series) {
+                        <div class="am-kv">
+                          <span class="k">Series:</span>
+                          <button type="button" class="am-series-link" (click)="toggleFilter('series', d.series!, $event)" title="Filter by series">
+                            {{ d.series }}
+                          </button>
+                        </div>
+                      }
+                      @if (d.year) {
+                        <div class="am-kv"><span class="k">Year:</span><span class="v">{{ d.year }}</span></div>
+                      }
+                      @if (d.country) {
+                        <div class="am-kv"><span class="k">Country:</span><span class="v">{{ d.country }}</span></div>
+                      }
+                      @if (d.label) {
+                        <div class="am-kv"><span class="k">Label:</span><span class="v">{{ d.label }}</span></div>
+                      }
                     </div>
                   }
-                  @if (d.year) {
-                    <div class="am-kv"><span class="k">Year:</span><span class="v">{{ d.year }}</span></div>
-                  }
-                  @if (d.country) {
-                    <div class="am-kv"><span class="k">Country:</span><span class="v">{{ d.country }}</span></div>
-                  }
-                  @if (d.label) {
-                    <div class="am-kv"><span class="k">Label:</span><span class="v">{{ d.label }}</span></div>
-                  }
-                  @if (d.catno) {
-                    <div class="am-kv"><span class="k">Cat. no.:</span><span class="v">{{ d.catno }}</span></div>
-                  }
-                  @if (d.format) {
-                    <div class="am-kv"><span class="k">Format:</span><span class="v">{{ d.format }}</span></div>
-                  }
-                  @if (d.styles?.length) {
-                    <div class="am-kv"><span class="k">Style:</span><span class="v">{{ d.styles!.join(', ') }}</span></div>
+                  @if (d.catno || d.format || d.styles?.length) {
+                    <div class="am-col">
+                      @if (d.catno) {
+                        <div class="am-kv"><span class="k">Cat. no.:</span><span class="v">{{ d.catno }}</span></div>
+                      }
+                      @if (d.format) {
+                        <div class="am-kv"><span class="k">Format:</span><span class="v">{{ d.format }}</span></div>
+                      }
+                      @if (d.styles?.length) {
+                        <div class="am-kv"><span class="k">Style:</span><span class="v">{{ d.styles!.join(', ') }}</span></div>
+                      }
+                    </div>
                   }
                 </div>
               }

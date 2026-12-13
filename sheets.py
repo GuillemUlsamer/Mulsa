@@ -34,21 +34,21 @@ THREADS = 5
 COL_ARTIST = 1
 COL_TITLE = 2
 COL_DURATION = 3
-COL_CHECKBOX = 5  # Column F
-COL_STATUS = 6    # Column G
-COL_NOTES = 7     # Column H
-COL_ALBUM = 8     # Column I
-COL_YEAR = 9      # Column J
-COL_COVER = 10    # Column K
-COL_BACK = 11     # Column L (contraportada, solo en hojas importadas desde la app)
+COL_CHECKBOX = 5    # Column F
+COL_STATUS = 6      # Column G
+COL_NOTES = 7       # Column H
+COL_ALBUM = 8       # Column I
+COL_YEAR = 9        # Column J
+COL_COVER = 10      # Column K
+COL_BACK = 11       # Column L (contraportada, solo en hojas importadas desde la app)
+COL_RELEASE_ID = 12 # Column M
 
 SCOPES = [
     "https://www.googleapis.com/auth/spreadsheets",
     "https://www.googleapis.com/auth/drive"
 ]
 
-# Origen de una playlist: de donde salen las filas y donde se escribe el estado.
-# El pipeline solo usa volumes() y set_status(); cualquier origen con esos dos metodos vale.
+
 class GoogleSource:
     def __init__(self, client, name):
         self.name = name
@@ -58,8 +58,6 @@ class GoogleSource:
         self._plock = threading.Lock()
         self._timer = None
 
-    # Devuelve [(titulo_volumen, filas)], filas como listas de strings (lo que da get_all_values).
-    # Una sola peticion (batchGet) para todos los volumenes en vez de una por pestana.
     def volumes(self):
         self._ws = _read_with_retry(lambda: {ws.title: ws for ws in self.sheet.worksheets()})
         titles = list(self._ws)
@@ -67,9 +65,6 @@ class GoogleSource:
         ranges = res.get('valueRanges', [])
         return [(t, (ranges[i].get('values', []) if i < len(ranges) else [])) for i, t in enumerate(titles)]
 
-    # Los estados se acumulan en memoria y se mandan juntos en un solo values.batchUpdate
-    # cada FLUSH_INTERVAL segundos (si una celda cambia varias veces, solo se envia el ultimo valor).
-    # Asi las descargas no esperan a Google: set_status vuelve al instante.
     def set_status(self, volume, row_num, text):
         with self._plock:
             self._pending[(volume, row_num)] = text
@@ -78,7 +73,6 @@ class GoogleSource:
                 self._timer.daemon = True
                 self._timer.start()
 
-    # Envia lo pendiente. Se llama sola por el temporizador y al final de process_playlist.
     def flush(self):
         with self._plock:
             pending, self._pending = self._pending, {}
@@ -91,11 +85,11 @@ class GoogleSource:
             _write_with_retry(lambda: self.sheet.values_batch_update(
                 {'valueInputOption': 'USER_ENTERED', 'data': data}))
         except Exception:
-            # no perder los estados: se reponen (sin pisar los mas nuevos) para el siguiente flush
             with self._plock:
                 for k, t in pending.items():
                     self._pending.setdefault(k, t)
             raise
+
 
 def _col_letter(n):
     s = ''
@@ -104,13 +98,12 @@ def _col_letter(n):
         s = chr(65 + r) + s
     return s
 
-# Google limita las escrituras a 60/min por usuario y cada cancion hace 2 (con 5 hilos se
-# supera enseguida). Fix 1: se espacian las escrituras entre todos los hilos (~50/min).
-# Fix 2: si aun asi llega un 429, se reintenta con espera creciente en vez de abortar.
+
 WRITE_INTERVAL = 1.2
 FLUSH_INTERVAL = 2.0
 _write_lock = threading.Lock()
 _last_write = 0.0
+
 
 def _throttle():
     global _last_write
@@ -119,6 +112,7 @@ def _throttle():
         if wait > 0:
             time.sleep(wait)
         _last_write = time.monotonic()
+
 
 def _read_with_retry(fn, attempts=5):
     for n in range(attempts):
@@ -129,6 +123,7 @@ def _read_with_retry(fn, attempts=5):
                 raise
             log.line("Google Sheets read limit reached, retrying in a few seconds...")
             time.sleep(min(60, 5 * 2 ** n))
+
 
 def _write_with_retry(fn, attempts=6):
     for n in range(attempts):
@@ -141,7 +136,7 @@ def _write_with_retry(fn, attempts=6):
             check_stop()
             time.sleep(min(60, 5 * 2 ** n))
 
-# Mismo contrato que GoogleSource, sobre una copia local en PLAYLISTS_DIR.
+
 class XlsxSource:
     def __init__(self, path):
         self.path = Path(path)
@@ -156,13 +151,12 @@ class XlsxSource:
     def flush(self):
         pass
 
-    # openpyxl no escribe celdas sueltas: se cambia en memoria y se guarda el libro entero.
     def set_status(self, volume, row_num, text):
         with self._lock:
             self.wb[volume].cell(row_num, COL_STATUS + 1).value = text
             self.wb.save(self.path)
 
-# Deja cada celda como la daria get_all_values(): texto, booleanos en mayusculas, horas como m:ss.
+
 def _cell_text(value):
     if value is None:
         return ''
@@ -176,6 +170,7 @@ def _cell_text(value):
         total = int(value.total_seconds())
         return f"{total // 60}:{total % 60:02d}"
     return str(value)
+
 
 def import_xlsx(src_path):
     src_path = Path(src_path)
@@ -198,9 +193,19 @@ def import_xlsx(src_path):
         wb.save(dest)
     return dest.stem
 
+
 def xlsx_path(name):
+    if not name:
+        return None
     p = bootstrap.PLAYLISTS_DIR / f"{name}.xlsx"
-    return p if p.exists() else None
+    if p.exists():
+        return p
+    low = name.strip().lower()
+    for candidate in bootstrap.PLAYLISTS_DIR.glob('*.xlsx'):
+        if candidate.stem.lower() == low:
+            return candidate
+    return None
+
 
 def list_xlsx_playlists():
     result = []
@@ -217,6 +222,7 @@ def list_xlsx_playlists():
         result.append({'title': p.stem, 'id': None, 'image_url': match.group(1) if match else None, 'image': None, 'year': year, 'volumes': volumes, 'source': 'xlsx'})
     return result
 
+
 def setup_gspread():
     creds = gauth.load_credentials()
     if creds:
@@ -227,11 +233,14 @@ def setup_gspread():
     creds = Credentials.from_service_account_file(CREDENTIALS_FILE, scopes=SCOPES)
     return gspread.authorize(creds)
 
+
 IMAGE_URL_RE = re.compile(r'=IMAGE\(\s*"([^"]+)"', re.IGNORECASE)
 
 COVER_CACHE_DIR = bootstrap.CACHE_DIR / 'covers'
 HEADERS_CACHE = bootstrap.CACHE_DIR / 'headers.json'
 BACKS_CACHE = bootstrap.CACHE_DIR / 'backs.json'
+PLAYLIST_IDS_CACHE = bootstrap.CACHE_DIR / 'playlist_ids.json'
+
 
 def get_cached_back_cover(name):
     if not BACKS_CACHE.exists():
@@ -240,6 +249,7 @@ def get_cached_back_cover(name):
         return json.loads(BACKS_CACHE.read_text(encoding='utf-8')).get(name)
     except Exception:
         return None
+
 
 def _save_cached_back_cover(name, url):
     with _cache_lock:
@@ -252,8 +262,10 @@ def _save_cached_back_cover(name, url):
             BACKS_CACHE.parent.mkdir(parents=True, exist_ok=True)
             BACKS_CACHE.write_text(json.dumps(data), encoding='utf-8')
 
+
 _cache_lock = threading.Lock()
 _read_lock = threading.Lock()
+
 
 def _get_cached_header(spreadsheet_id):
     if not HEADERS_CACHE.exists():
@@ -262,6 +274,7 @@ def _get_cached_header(spreadsheet_id):
         return json.loads(HEADERS_CACHE.read_text(encoding='utf-8')).get(spreadsheet_id)
     except Exception:
         return None
+
 
 def _save_cached_header(spreadsheet_id, val):
     with _cache_lock:
@@ -273,20 +286,41 @@ def _save_cached_header(spreadsheet_id, val):
         HEADERS_CACHE.parent.mkdir(parents=True, exist_ok=True)
         HEADERS_CACHE.write_text(json.dumps(data), encoding='utf-8')
 
-# Limita a 4 peticiones simultaneas a Google, cada una con su propio client (thread-safe).
+
+# lee el mapa nombre -> id de playlists cacheado en disco
+def get_cached_playlist_ids() -> dict[str, str]:
+    if not PLAYLIST_IDS_CACHE.exists():
+        return {}
+    try:
+        data = json.loads(PLAYLIST_IDS_CACHE.read_text(encoding='utf-8'))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+# guarda en disco el mapa nombre -> id de playlists
+def save_cached_playlist_ids(mapping: dict[str, str]):
+    if not mapping:
+        return
+    with _cache_lock:
+        try:
+            data = json.loads(PLAYLIST_IDS_CACHE.read_text(encoding='utf-8')) if PLAYLIST_IDS_CACHE.exists() else {}
+        except Exception:
+            data = {}
+        data.update({k: v for k, v in mapping.items() if k and v})
+        PLAYLIST_IDS_CACHE.parent.mkdir(parents=True, exist_ok=True)
+        PLAYLIST_IDS_CACHE.write_text(json.dumps(data), encoding='utf-8')
+
+
 _google_sem = threading.Semaphore(4)
 
-# Dos peticiones: titulos de las pestanas (para contar volumenes) y A2:C2 de la primera
-# (ano y formula de la portada). _read_lock evita colisiones entre hilos en gspread.
+
 def _read_header(client, spreadsheet_id):
     url = SPREADSHEET_URL % spreadsheet_id
-    # 1) titulos de TODAS las pestanas. Tiene que ir sin `ranges`: con `ranges` la API solo devuelve
-    #    las pestanas que tocan el rango (aqui solo la primera, Releases) y el conteo salia siempre 0.
     titles = _read_with_retry(lambda: client.http_client.request(
         'get', url, params={'fields': 'sheets.properties.title'}).json())
     volumes = sum(1 for sh in (titles.get('sheets') or [])
                   if (sh.get('properties') or {}).get('title', RELEASES_SHEET) != RELEASES_SHEET)
-    # 2) A2:C2 de la primera pestana: ano y formula de la portada
     params = {
         'includeGridData': 'true',
         'ranges': 'A2:C2',
@@ -308,6 +342,7 @@ def _read_header(client, spreadsheet_id):
     match = IMAGE_URL_RE.search(cell_str(2))
     return (match.group(1) if match else None), str(year), volumes
 
+
 def fetch_image(url, timeout=10):
     COVER_CACHE_DIR.mkdir(parents=True, exist_ok=True)
     cached = COVER_CACHE_DIR / (hashlib.sha1(url.encode()).hexdigest() + '.img')
@@ -318,7 +353,7 @@ def fetch_image(url, timeout=10):
     cached.write_bytes(r.content)
     return r.content
 
-# gspread.list_spreadsheet_files no filtra la papelera: preguntamos a Drive directamente.
+
 def _list_sheets(client):
     files = []
     params = {'q': "mimeType='application/vnd.google-apps.spreadsheet' and trashed = false",
@@ -330,7 +365,7 @@ def _list_sheets(client):
             return files
         params['pageToken'] = res['nextPageToken']
 
-# Papelera de Drive, no borrado definitivo: se recupera durante 30 dias.
+
 def trash_sheet(client, name):
     for f in _list_sheets(client):
         if f['name'] == name:
@@ -338,8 +373,7 @@ def trash_sheet(client, name):
             return True
     return False
 
-# details=False: solo nombres (rapido); la portada, el ano y los volumenes se piden despues
-# por playlist con playlist_header, para que la estanteria se vaya llenando segun llegan.
+
 def list_playlists(with_images=True, workers=8, details=True):
     client = setup_gspread()
     if not client:
@@ -361,6 +395,7 @@ def list_playlists(with_images=True, workers=8, details=True):
     with ThreadPoolExecutor(max_workers=workers) as pool:
         list(pool.map(fill, playlists))
     return list_xlsx_playlists() + playlists
+
 
 def playlist_header(name, spreadsheet_id=None):
     if xlsx_path(name):
@@ -396,23 +431,24 @@ def playlist_header(name, spreadsheet_id=None):
             return tuple(cached)
     return refresh()
 
-# ---------- crear y rellenar playlists (lo que hacia playlistHelper.gs) ----------
-# Formato (anchos, casillas, ocultar columnas...) no tiene atajo en gspread: va por
-# batch_update, una lista de "requests" de la API de Sheets. Indices desde 0, fin exclusivo.
+
 RELEASES_SHEET = 'Releases'
 VOLUME_HEADERS = ['Track #', 'Artist', 'Title', 'Duration', 'Cumulative', 'Add to Playlist', 'Notes']
 VOLUME_WIDTHS = [60, 300, 400, 80, 80, 100, 150]
+
 
 def _col_width(ws, col, px):
     return {'updateDimensionProperties': {
         'range': {'sheetId': ws.id, 'dimension': 'COLUMNS', 'startIndex': col, 'endIndex': col + 1},
         'properties': {'pixelSize': px}, 'fields': 'pixelSize'}}
 
+
 def _grid(ws, row0, row1, col0, col1):
     rng = {'sheetId': ws.id, 'startRowIndex': row0, 'startColumnIndex': col0, 'endColumnIndex': col1}
     if row1 is not None:
         rng['endRowIndex'] = row1
     return rng
+
 
 def create_playlist(client, name, folder_id=None):
     spreadsheet = client.create(name, folder_id=folder_id or None)
@@ -432,7 +468,7 @@ def create_playlist(client, name, folder_id=None):
             client.http_client.request('patch', file_url, params=params, json={})
     return spreadsheet
 
-# Pestana Releases la primera, con cabeceras y anchos. Se llama cada vez, como el script.
+
 def _releases_sheet(spreadsheet):
     try:
         ws = spreadsheet.worksheet(RELEASES_SHEET)
@@ -445,8 +481,7 @@ def _releases_sheet(spreadsheet):
     ]})
     return ws
 
-# Cada peticion a Google tarda; aqui se agrupan: una para crear las pestanas que falten, una
-# para todas las celdas y una para todo el formato. Crear una playlist baja de ~12 a ~5.
+
 def setup_sheet(spreadsheet, vol_num):
     titles = [f'V {i}' for i in range(1, vol_num + 1)]
     existing = {ws.title: ws for ws in spreadsheet.worksheets()}
@@ -462,7 +497,6 @@ def setup_sheet(spreadsheet, vol_num):
         existing = {ws.title: ws for ws in spreadsheet.worksheets()}
     releases = existing[RELEASES_SHEET]
 
-    # celdas: cabeceras de Releases y de cada volumen (A:G se limpia con un rango vacio)
     data = [{'range': f"'{RELEASES_SHEET}'!A1:C1", 'values': [['NAME OF THE ALBUM', 'YEAR', 'COVER']]}]
     clear = []
     for t in titles:
@@ -472,24 +506,22 @@ def setup_sheet(spreadsheet, vol_num):
     spreadsheet.values_batch_clear(body={'ranges': clear})
     spreadsheet.values_batch_update({'valueInputOption': 'RAW', 'data': data})
 
-    # formato
     requests = [_col_width(releases, 0, 320), _col_width(releases, 1, 100), _col_width(releases, 2, 220),
                 {'updateSheetProperties': {'properties': {'sheetId': releases.id, 'index': 0}, 'fields': 'index'}}]
     for t in titles:
         ws = existing[t]
         requests += [_col_width(ws, c, w) for c, w in enumerate(VOLUME_WIDTHS)]
-        # quitar casillas y formato de un setup anterior
         requests.append({'setDataValidation': {'range': _grid(ws, 1, None, 0, 7)}})
         requests.append({'repeatCell': {'range': _grid(ws, 1, None, 0, 11),
                                         'cell': {'userEnteredFormat': {}}, 'fields': 'userEnteredFormat'}})
         requests.append({'updateDimensionProperties': {
             'range': {'sheetId': ws.id, 'dimension': 'COLUMNS', 'startIndex': 7, 'endIndex': 11},
             'properties': {'hiddenByUser': True}, 'fields': 'hiddenByUser'}})
-    # la pestana vacia que Google crea por defecto sobra
     for title, ws in existing.items():
         if title in ('Sheet1', 'Hoja 1') and len(existing) > 1:
             requests.append({'deleteSheet': {'sheetId': ws.id}})
     spreadsheet.batch_update({'requests': requests})
+
 
 def add_volume(spreadsheet):
     existing = [ws.title for ws in spreadsheet.worksheets()]
@@ -507,6 +539,7 @@ def add_volume(spreadsheet):
     spreadsheet.batch_update({'requests': requests})
     return title
 
+
 def delete_volume(spreadsheet, volume):
     if volume == RELEASES_SHEET:
         raise RuntimeError('Cannot delete Releases sheet.')
@@ -514,6 +547,7 @@ def delete_volume(spreadsheet, volume):
     if len(sheets) <= 1:
         raise RuntimeError('Cannot delete the only remaining sheet.')
     spreadsheet.del_worksheet(spreadsheet.worksheet(volume))
+
 
 def _retry_429(fn, progress=log.line):
     for attempt in range(4):
@@ -525,6 +559,7 @@ def _retry_429(fn, progress=log.line):
                 time.sleep(62)
             else:
                 raise
+
 
 def import_release(spreadsheet, vol_title, release_id, token=''):
     ws = spreadsheet.worksheet(vol_title)
@@ -547,10 +582,9 @@ def import_release(spreadsheet, vol_title, release_id, token=''):
         position = track.get('position') or f'{counter:02d}'
         counter += 1
         artists = track.get('artists') or data.get('artists') or []
-        # Sheets guarda las horas como fraccion de dia; con formato [h]:mm:ss se ven como duracion
         rows.append([position, ' & '.join(a['name'] for a in artists), track.get('title', ''),
                      seconds / 86400, cumulative / 86400, False, ''])
-    updates = [{'range': 'I1:L1', 'values': [[album, year, cover, back]]}]
+    updates = [{'range': 'I1:M1', 'values': [[album, year, cover, back, str(release_id)]]}]
     if rows:
         updates.append({'range': f'A2:G{len(rows) + 1}', 'values': rows})
     ws.batch_update(updates)
@@ -559,26 +593,26 @@ def import_release(spreadsheet, vol_title, release_id, token=''):
             {'repeatCell': {'range': _grid(ws, 1, len(rows) + 1, 3, 5),
                             'cell': {'userEnteredFormat': {'numberFormat': {'type': 'TIME', 'pattern': '[h]:mm:ss'}}},
                             'fields': 'userEnteredFormat.numberFormat'}},
-            # la "casilla" de Sheets es una validacion booleana con interfaz
             {'setDataValidation': {'range': _grid(ws, 1, len(rows) + 1, 5, 6),
                                    'rule': {'condition': {'type': 'BOOLEAN'}, 'strict': True, 'showCustomUi': True}}},
             {'repeatCell': {'range': _grid(ws, 1, len(rows) + 1, 0, 7),
                             'cell': {'userEnteredFormat': {'horizontalAlignment': 'LEFT'}},
                             'fields': 'userEnteredFormat.horizontalAlignment'}},
         ]})
-    _append_release(spreadsheet, album, year, cover)
+    _append_release(spreadsheet, album, year, cover, release_id)
     log.line(f'{vol_title}: {album} · {len(rows)} tracks')
     return album
 
-def _append_release(spreadsheet, album, year, cover):
+
+def _append_release(spreadsheet, album, year, cover, release_id=''):
     ws = _releases_sheet(spreadsheet)
     row = max(len(ws.get_all_values()) + 1, 2)
     formula = '=IMAGE("' + cover.replace('"', '""') + '")' if cover else ''
-    # USER_ENTERED: que la formula se evalue en vez de guardarse como texto
-    ws.update(values=[[album, year, formula]], range_name=f'A{row}:C{row}', value_input_option='USER_ENTERED')
+    ws.update(values=[[album, year, formula, str(release_id) if release_id else '']], range_name=f'A{row}:D{row}', value_input_option='USER_ENTERED')
     spreadsheet.batch_update({'requests': [{'updateDimensionProperties': {
         'range': {'sheetId': ws.id, 'dimension': 'ROWS', 'startIndex': row - 1, 'endIndex': row},
         'properties': {'pixelSize': 180}, 'fields': 'pixelSize'}}]})
+
 
 def import_releases(spreadsheet, release_ids, token='', progress=log.line):
     if not release_ids:
@@ -588,6 +622,7 @@ def import_releases(spreadsheet, release_ids, token='', progress=log.line):
         progress(f'Importing release {i}/{len(release_ids)}...')
         _retry_429(lambda r_id=r_id, i=i: import_release(spreadsheet, f'V {i}', r_id, token), progress)
 
+
 def import_list(spreadsheet, list_id, token='', progress=log.line):
     data = discogs.list_items(list_id, token)
     items = [it['id'] for it in data.get('items', []) if it.get('type') == 'release']
@@ -595,8 +630,7 @@ def import_list(spreadsheet, list_id, token='', progress=log.line):
         raise RuntimeError('The list has no releases.')
     import_releases(spreadsheet, items, token, progress)
 
-# Detalle de una playlist para la ficha: temas por volumen, marcadas, descargadas y
-# contraportada. Lee todos los volumenes, asi que solo se pide para el disco seleccionado.
+
 def playlist_info(source):
     volumes = []
     marked = downloaded = 0
@@ -624,33 +658,36 @@ def playlist_info(source):
         threading.Thread(target=lambda: fetch_image(back), daemon=True).start()
     return {'volumes': volumes, 'marked': marked, 'downloaded': downloaded, 'back_cover_url': back or None}
 
-# para limpiar el formato de duración, que tenga sentido
+
 def parse_duration(duration_val):
-    if not duration_val: return 0
+    if not duration_val:
+        return 0
     try:
         parts = list(map(int, str(duration_val).strip().split(':')))
-        if len(parts) == 3: return parts[0] * 3600 + parts[1] * 60 + parts[2]
-        elif len(parts) == 2: return parts[0] * 60 + parts[1]
-    except ValueError: pass
+        if len(parts) == 3:
+            return parts[0] * 3600 + parts[1] * 60 + parts[2]
+        elif len(parts) == 2:
+            return parts[0] * 60 + parts[1]
+    except ValueError:
+        pass
     return 0
+
 
 def process_playlist(source, base_download_dir, audio_format='mp3', quality='normal'):
     spreadsheet_name = source.name
 
-    # 1. Creo la carpeta de descargas si no existe
     if not os.path.exists(base_download_dir):
         os.makedirs(base_download_dir)
     review = []
     pool = ThreadPoolExecutor(max_workers=THREADS)
     jobs = []
-    
-    # 2. Por cada volumen de la playlist, miro las filas y veo cuales estan checkeadas para descargar o eliminar
+
     for vol_title, rows in source.volumes():
         vol_match = re.search(r'\d+', vol_title)
         album_name = f"{spreadsheet_name} {vol_match.group(0)}" if vol_match else spreadsheet_name
         header = rows[0] if rows else []
-        album_year = header[COL_YEAR] if len(header) > 9 else ''      # J1
-        cover_url = header[COL_COVER] if len(header) > 10 else ''     # K1
+        album_year = header[COL_YEAR] if len(header) > 9 else ''
+        cover_url = header[COL_COVER] if len(header) > 10 else ''
         cover_bytes = None
         if cover_url:
             try:
@@ -659,38 +696,34 @@ def process_playlist(source, base_download_dir, audio_format='mp3', quality='nor
                 log.line(f"Cover not available: {e}", "error")
         album_hint = f"{spreadsheet_name} {vol_match.group(0)}" if vol_match else None
 
-        # 2.1 Si no hay filas o solo hay una (header), salto esta hoja
-        if len(rows) < 2: continue
-        
-        # 2.2 Por cada fila (excepto la primera que es el header), miro a ver que hago
+        if len(rows) < 2:
+            continue
+
         for i in range(1, len(rows)):
             check_stop()
             row = rows[i]
             row_num = i + 1
-            
-            # Miro si la fila tiene cancion (si no hay checkbox, no hay cancion, asi que la salto)
-            if len(row) <= COL_CHECKBOX: continue
-            
+
+            if len(row) <= COL_CHECKBOX:
+                continue
+
             artist = clean_artist(row[COL_ARTIST])
             title = clean_title(row[COL_TITLE])
             track_no = row[0].strip()
             duration_str = row[COL_DURATION]
             is_checked = row[COL_CHECKBOX].lower() == 'true'
             status = row[COL_STATUS] if len(row) > COL_STATUS else ""
-            
+
             filename = f"{artist} - {title}"
             safe_filename = sanitize_filename(filename)
-            
+
             file_path = os.path.join(base_download_dir, safe_filename)
 
-            # Si esta checkeada y no esta descargada, la descargo
             if is_checked and "Downloaded" not in status:
                 exp_seconds = parse_duration(duration_str)
-                # Pongo el trabajo (descargar una cancion) en la cola del pool de threads
                 jobs.append(pool.submit(download_row, source, vol_title, row_num, artist, title, file_path, exp_seconds, album_hint,
                                         album_name, album_year, track_no, cover_bytes, review, audio_format, quality))
-                
-            # Si no esta checkeada pero esta descargada, la borro
+
             elif not is_checked and "Downloaded" in status and "Deleting" not in status:
                 log.song((vol_title, row_num), f"[{vol_title}] {filename}")
                 for ext in ('.mp3', '.flac'):
@@ -701,10 +734,9 @@ def process_playlist(source, base_download_dir, audio_format='mp3', quality='nor
                             log.status("Deleted", "done")
                         except Exception as e:
                             log.status(f"Del Error: {e}", "error")
-                
+
                 source.set_status(vol_title, row_num, "")
 
-    # Espero a que terminen todos los trabajos
     try:
         for job in jobs:
             job.result()
@@ -732,7 +764,6 @@ def download_row(source, vol_title, row_num, artist, title, file_path, exp_secon
         source.set_status(vol_title, row_num, "")
         raise
 
-    # si ha funcionado, pongo los tags
     if final_path:
         tag_file(final_path, artist, title, album_name, album_year, track_no, cover_bytes)
         source.set_status(vol_title, row_num, f"Downloaded ({note})" if note else "Downloaded")
@@ -744,8 +775,8 @@ def download_row(source, vol_title, row_num, artist, title, file_path, exp_secon
         log.status("Failed", "failed")
         review.append(f"{filename}: failed")
         log.summary(f"goal:       {filename}\nFAILED\n")
-        
-# Actualiza la columna F (checkbox) para una lista de cambios [(volume, row, marked), ...]
+
+
 def update_tracks_marked(name: str, edits: list[tuple[str, int, bool]]):
     path = xlsx_path(name)
     if path:
@@ -770,144 +801,203 @@ def update_tracks_marked(name: str, edits: list[tuple[str, int, bool]]):
         'data': data
     }))
 
-def find_album_in_sheets(album_name: str):
-    """Busca un album (ej. 'Thunderdome 7') en la pestana Releases / volumenes y devuelve sus datos."""
+
+# guarda en segundo plano el release_id encontrado en Discogs
+def _save_discovered_release_id(spreadsheet, rel_sheet_name: str, rel_row_num: int, vol_ws_name: str | None, release_id: int | str):
+    rid = str(release_id).strip()
+    if not rid:
+        return
+
+    def worker():
+        try:
+            updates = [{'range': f"'{rel_sheet_name}'!D{rel_row_num}", 'values': [[rid]]}]
+            if vol_ws_name:
+                updates.append({'range': f"'{vol_ws_name}'!M1", 'values': [[rid]]})
+            _write_with_retry(lambda: spreadsheet.values_batch_update({
+                'valueInputOption': 'USER_ENTERED',
+                'data': updates
+            }))
+        except Exception as e:
+            log.line(f"Could not save release_id {rid} to sheet: {e}", "error")
+
+    threading.Thread(target=worker, daemon=True).start()
+
+
+# convierte un numero romano a entero
+def _roman_to_int(s: str) -> int | None:
+    vals = {'I': 1, 'V': 5, 'X': 10, 'L': 50, 'C': 100}
+    s = s.upper()
+    if not s or any(c not in vals for c in s):
+        return None
+    total, prev = 0, 0
+    for c in reversed(s):
+        v = vals[c]
+        total += -v if v < prev else v
+        prev = v
+    return total if total > 0 else None
+
+
+# convierte un entero a numero romano
+def _int_to_roman(n: int) -> str:
+    pairs = [(100, 'C'), (90, 'XC'), (50, 'L'), (40, 'XL'), (10, 'X'), (9, 'IX'), (5, 'V'), (4, 'IV'), (1, 'I')]
+    res = []
+    for v, sym in pairs:
+        while n >= v:
+            res.append(sym)
+            n -= v
+    return ''.join(res)
+
+
+# extrae el numero de volumen al final del titulo (arabigo o romano)
+def _extract_vol_num(target: str) -> int:
+    m = re.search(r"(\d+)\s*$", target)
+    if m:
+        return int(m.group(1))
+    m_rom = re.search(r"\b([IVXLC]+)\s*$", target, re.IGNORECASE)
+    if m_rom:
+        val = _roman_to_int(m_rom.group(1))
+        if val:
+            return val
+    return 1
+
+
+# busca la fila del volumen en Releases por titulo o numero (fallback a vol_num + 1)
+def _match_release_row(rows: list, target: str, vol_num: int) -> tuple[list, int]:
+    t_low = target.strip().lower()
+    rom = _int_to_roman(vol_num).lower()
+    num_pat = re.compile(rf"(?<!\d){vol_num}(?!\d)")
+    rom_pat = re.compile(rf"\b{re.escape(rom)}\b", re.IGNORECASE) if rom else None
+
+    for idx, r in enumerate(rows, start=2):
+        cell = ("" if not r or r[0] is None else str(r[0])).strip()
+        if cell.lower() == t_low:
+            return r, idx
+    for idx, r in enumerate(rows, start=2):
+        cell = ("" if not r or r[0] is None else str(r[0])).strip()
+        if num_pat.search(cell) or (rom_pat and rom_pat.search(cell)):
+            return r, idx
+    fb_idx = vol_num - 1
+    if 0 <= fb_idx < len(rows):
+        return rows[fb_idx], vol_num + 1
+    return [], vol_num + 1
+
+
+# elige la pestana de Releases o la primera pestana resumen si tiene otro nombre
+def _pick_releases_sheet(titles: list[str]) -> str | None:
+    rel = next((t for t in titles if t.strip().lower() == "releases"), None)
+    if rel:
+        return rel
+    if titles and not re.match(r"^v\s*\d+\b", titles[0].strip(), re.IGNORECASE):
+        return titles[0]
+    return None
+
+
+# lee directamente el volumen en el spreadsheet enlazado a la playlist
+def find_album_in_sheets(album_name: str, playlist_name: str = "", spreadsheet_id: str = ""):
     target = album_name.strip()
     if not target:
         return None
-    target_low = target.lower()
 
-    m_vol = re.match(r"^(.*?)[\s\-:]+(\d+)$", target)
-    series_guess = m_vol.group(1).strip().lower() if m_vol else ""
-    vol_num_guess = m_vol.group(2) if m_vol else ""
+    vol_num = _extract_vol_num(target)
 
-    def parse_releases_rows(sname: str, rel_rows: list, vol_rows: list | None = None) -> dict | None:
-        # 1) Si tenemos las filas de V <num>, mirar I1:L1 primero
-        if vol_rows:
-            header = vol_rows[0] if vol_rows else []
-            official_title = (header[COL_ALBUM] if len(header) > COL_ALBUM else "").strip() or target
-            year = (header[COL_YEAR] if len(header) > COL_YEAR else "").strip()
-            cover_url = (header[COL_COVER] if len(header) > COL_COVER else "").strip()
-            back_url = (header[COL_BACK] if len(header) > COL_BACK else "").strip()
-            total_tracks = sum(
-                1 for r in vol_rows[1:]
-                if len(r) > COL_TITLE and (str(r[COL_ARTIST]).strip() or str(r[COL_TITLE]).strip())
-            )
-            # Completar portada o año desde Releases si faltan en I1:L1
-            if rel_rows and vol_num_guess.isdigit():
-                idx = int(vol_num_guess)
-                if 1 <= idx < len(rel_rows):
-                    rrow = rel_rows[idx]
-                    if not cover_url and len(rrow) > 2:
-                        m_img = IMAGE_URL_RE.search(str(rrow[2]))
-                        if m_img:
-                            cover_url = m_img.group(1)
-                    if not year and len(rrow) > 1:
-                        year = str(rrow[1]).strip()
-                    if official_title == target and len(rrow) > 0 and str(rrow[0]).strip():
-                        official_title = str(rrow[0]).strip()
-            return {
-                "series": sname,
-                "title": official_title,
-                "year": year,
-                "cover_url": cover_url,
-                "back_cover_url": back_url,
-                "total_tracks": total_tracks,
-            }
+    def _cell_str(row: list, idx: int) -> str:
+        if len(row) <= idx or row[idx] is None:
+            return ""
+        return str(row[idx]).strip()
 
-        # 2) Si no, buscar por indice de volumen o nombre exacto en Releases
-        if rel_rows:
-            if vol_num_guess.isdigit() and (slow == series_guess or target_low.startswith(slow + " ")):
-                idx = int(vol_num_guess)
-                if 1 <= idx < len(rel_rows):
-                    rrow = rel_rows[idx]
-                    r_alb = str(rrow[0]).strip() if len(rrow) > 0 else target
-                    r_year = str(rrow[1]).strip() if len(rrow) > 1 else ""
-                    m_img = IMAGE_URL_RE.search(str(rrow[2]) if len(rrow) > 2 else "")
-                    return {
-                        "series": sname,
-                        "title": r_alb or target,
-                        "year": r_year,
-                        "cover_url": m_img.group(1) if m_img else "",
-                        "back_cover_url": "",
-                        "total_tracks": 0,
-                    }
-            for rrow in rel_rows[1:]:
-                r_alb = str(rrow[0]).strip() if len(rrow) > 0 else ""
-                if r_alb.lower() == target_low:
-                    r_year = str(rrow[1]).strip() if len(rrow) > 1 else ""
-                    m_img = IMAGE_URL_RE.search(str(rrow[2]) if len(rrow) > 2 else "")
-                    return {
-                        "series": sname,
-                        "title": r_alb,
-                        "year": r_year,
-                        "cover_url": m_img.group(1) if m_img else "",
-                        "back_cover_url": "",
-                        "total_tracks": 0,
-                    }
-        return None
+    def extract(sname: str, rrow: list, vheader: list, total_tracks: int, write_id_fn=None) -> dict | None:
+        rel_title = _cell_str(rrow, 0)
+        rel_year = _cell_str(rrow, 1)
+        m_img = IMAGE_URL_RE.search(_cell_str(rrow, 2))
+        rel_cover = m_img.group(1) if m_img else ""
+        rel_id = _cell_str(rrow, 3)
 
-    # 1. Revisar copias locales .xlsx
-    for p in bootstrap.PLAYLISTS_DIR.glob("*.xlsx"):
-        sname = p.stem
-        slow = sname.lower()
-        if series_guess and slow != series_guess and not target_low.startswith(slow):
-            continue
-        try:
-            wb = openpyxl.load_workbook(p, read_only=True)
-            rel_rows = [[_cell_text(c) for c in row] for row in wb[RELEASES_SHEET].iter_rows(values_only=True)] if RELEASES_SHEET in wb.sheetnames else []
-            vol_rows = None
-            if vol_num_guess:
-                for vt in wb.sheetnames:
-                    if vt != RELEASES_SHEET and (m := re.search(r"\d+", vt)) and m.group(0) == vol_num_guess:
-                        vol_rows = [[_cell_text(c) for c in row] for row in wb[vt].iter_rows(values_only=True)]
-                        break
-            wb.close()
-            res = parse_releases_rows(sname, rel_rows, vol_rows)
-            if res:
-                return res
-        except Exception:
-            continue
+        vol_title = _cell_str(vheader, COL_ALBUM)
+        vol_year = _cell_str(vheader, COL_YEAR)
+        vol_cover = _cell_str(vheader, COL_COVER)
+        vol_back = _cell_str(vheader, COL_BACK)
+        vol_id = _cell_str(vheader, COL_RELEASE_ID)
 
-    # 2. Revisar Google Sheets (pidiendo formulas para leer =IMAGE("..."))
-    try:
-        client = setup_gspread()
-        if not client:
+        title = rel_title or vol_title
+        if not title:
             return None
-        for f in _list_sheets(client):
-            sname = f["name"]
-            slow = sname.lower()
-            if series_guess and slow != series_guess and not target_low.startswith(slow):
-                continue
-            try:
-                sh = _read_with_retry(lambda fid=f["id"]: client.open_by_key(fid))
-                titles = [ws.title for ws in _read_with_retry(lambda: sh.worksheets())]
-                ranges = []
-                has_rel = RELEASES_SHEET in titles
-                if has_rel:
-                    ranges.append(f"'{RELEASES_SHEET}'!A1:C100")
-                vol_title = None
-                if vol_num_guess and (slow == series_guess or target_low.startswith(slow + " ")):
-                    for vt in titles:
-                        if vt != RELEASES_SHEET and (m := re.search(r"\d+", vt)) and m.group(0) == vol_num_guess:
-                            vol_title = vt
-                            ranges.append(f"'{vt}'!A1:L120")
-                            break
-                if not ranges:
-                    continue
-                batch = _read_with_retry(lambda: sh.values_batch_get(ranges, params={"valueRenderOption": "FORMULA"}))
-                vr = batch.get("valueRanges", [])
-                idx = 0
-                rel_rows = vr[idx].get("values", []) if has_rel and idx < len(vr) else []
-                if has_rel:
-                    idx += 1
-                vol_rows = vr[idx].get("values", []) if vol_title and idx < len(vr) else None
-                res = parse_releases_rows(sname, rel_rows, vol_rows)
-                if res:
-                    return res
-            except Exception:
-                continue
-    except Exception:
+
+        return {
+            "series": sname,
+            "title": title,
+            "year": rel_year or vol_year,
+            "cover_url": rel_cover or vol_cover,
+            "back_cover_url": vol_back,
+            "release_id": rel_id or vol_id,
+            "total_tracks": total_tracks,
+            "save_release_id": write_id_fn,
+        }
+
+    # 1. Si es una playlist local .xlsx
+    local_name = (playlist_name or re.sub(r"[\s\-:]+(?:\d+|[IVXLC]+)\s*$", "", target, flags=re.IGNORECASE)).strip()
+    local_file = xlsx_path(local_name)
+    if local_file:
+        wb = openpyxl.load_workbook(local_file, read_only=True)
+        try:
+            rel_name = _pick_releases_sheet(wb.sheetnames)
+            rrow = []
+            if rel_name:
+                rel_rows = [[_cell_text(c) for c in r] for r in wb[rel_name].iter_rows(min_row=2, values_only=True)]
+                rrow, _ = _match_release_row(rel_rows, target, vol_num)
+            vol_ws_name = next((t for t in wb.sheetnames if t != rel_name and (m := re.search(r"\d+", t)) and int(m.group(0)) == vol_num), None)
+            vheader, total_tracks = [], 0
+            if vol_ws_name:
+                vrows = [[_cell_text(c) for c in r] for r in wb[vol_ws_name].iter_rows(values_only=True)]
+                vheader = vrows[0] if vrows else []
+                total_tracks = sum(1 for r in vrows[1:] if len(r) > COL_TITLE and (r[COL_ARTIST].strip() or r[COL_TITLE].strip()))
+            return extract(local_file.stem, rrow, vheader, total_tracks)
+        finally:
+            wb.close()
+
+    # 2. Google Sheets directo por spreadsheet_id o nombre de playlist (sin listar Drive)
+    client = setup_gspread()
+    if not client:
         return None
 
-    return None
+    pname = (playlist_name or re.sub(r"[\s\-:]+(?:\d+|[IVXLC]+)\s*$", "", target, flags=re.IGNORECASE)).strip()
+    sid = spreadsheet_id
+    if not sid and pname:
+        cached_ids = get_cached_playlist_ids()
+        sid = cached_ids.get(pname) or next((v for k, v in cached_ids.items() if k.lower() == pname.lower()), "")
+
+    sh = None
+    if sid:
+        sh = _read_with_retry(lambda: client.open_by_key(sid))
+    elif pname:
+        sh = _read_with_retry(lambda: client.open(pname))
+    if not sh:
+        return None
+
+    sname = playlist_name or sh.title
+    titles = [ws.title for ws in _read_with_retry(lambda: sh.worksheets())]
+    rel_name = _pick_releases_sheet(titles)
+    vol_ws_name = next((t for t in titles if t != rel_name and (m := re.search(r"\d+", t)) and int(m.group(0)) == vol_num), None)
+
+    ranges = []
+    if rel_name:
+        ranges.append(f"'{rel_name}'!A2:D120")
+    if vol_ws_name:
+        ranges.append(f"'{vol_ws_name}'!A1:M120")
+    if not ranges:
+        return None
+
+    batch = _read_with_retry(lambda: sh.values_batch_get(ranges, params={"valueRenderOption": "FORMULA"}))
+    vr = batch.get("valueRanges", [])
+    idx = 0
+    rel_rows = (vr[idx].get("values") or []) if rel_name and idx < len(vr) else []
+    rrow, actual_rel_row_num = _match_release_row(rel_rows, target, vol_num)
+    if rel_name:
+        idx += 1
+    vrows = vr[idx].get("values", []) if vol_ws_name and idx < len(vr) else []
+    vheader = vrows[0] if vrows else []
+    total_tracks = sum(
+        1 for r in vrows[1:]
+        if len(r) > COL_TITLE and (("" if r[COL_ARTIST] is None else str(r[COL_ARTIST])).strip() or ("" if r[COL_TITLE] is None else str(r[COL_TITLE])).strip())
+    )
+    writer = (lambda rid, sh=sh, rname=rel_name, rnum=actual_rel_row_num, vname=vol_ws_name: _save_discovered_release_id(sh, rname, rnum, vname, rid)) if rel_name else None
+    return extract(sname, rrow, vheader, total_tracks, write_id_fn=writer)

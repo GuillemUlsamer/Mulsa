@@ -1,35 +1,40 @@
 import json
-import discogs
 import re
 import threading
 from pathlib import Path
-import bootstrap
+
 from mutagen.easyid3 import EasyID3
-from mutagen.flac import FLAC, Picture
-from mutagen.id3 import ID3, APIC
+from mutagen.flac import FLAC
 from mutagen.mp3 import MP3
 
+import bootstrap
+import discogs
+import log
+import sheets
+
 ALBUM_CACHE_FILE = bootstrap.APP_DIR / "album_cache.json"
-CACHE_FILE = bootstrap.CACHE_DIR / 'library.json'
-AUDIO_EXTS = {'.mp3', '.flac'}
+CACHE_FILE = bootstrap.CACHE_DIR / "library.json"
+AUDIO_EXTS = {".mp3", ".flac"}
 _lock = threading.Lock()
 
-# pilla la info del tag
+
+# devuelve el primer valor limpio de una etiqueta de audio
 def _first_tag(tags, key):
     if not tags:
-        return ''
+        return ""
     vals = tags.get(key)
     if not vals:
-        return ''
+        return ""
     return str(vals[0]).strip()
 
-# lee la informacion de un tema y devuelve toda la info
+
+# lee los metadatos de un archivo mp3 o flac
 def _read_track(path: Path) -> dict:
     ext = path.suffix.lower()
     tags = None
     duration = 0
     try:
-        if ext == '.flac':
+        if ext == ".flac":
             audio = FLAC(path)
             tags = audio
             duration = int(round(audio.info.length)) if audio.info else 0
@@ -40,18 +45,17 @@ def _read_track(path: Path) -> dict:
     except Exception:
         pass
 
-    artist = _first_tag(tags, 'artist')
-    title = _first_tag(tags, 'title')
-    album = _first_tag(tags, 'album')
-    raw_year = _first_tag(tags, 'date')
-    m_year = re.match(r'^(\d{4})', raw_year)
-    year = m_year.group(1) if m_year else ''
-    raw_genres = tags.get('genre', []) if tags else []
-    genre = ', '.join(str(g).strip() for g in raw_genres if str(g).strip())
+    artist = _first_tag(tags, "artist")
+    title = _first_tag(tags, "title")
+    album = _first_tag(tags, "album")
+    raw_year = _first_tag(tags, "date")
+    m_year = re.match(r"^(\d{4})", raw_year)
+    year = m_year.group(1) if m_year else ""
+    raw_genres = tags.get("genre", []) if tags else []
+    genre = ", ".join(str(g).strip() for g in raw_genres if str(g).strip())
 
-    # Respaldo si el fichero no tiene tags de artista o titulo
     if not artist or not title:
-        parts = path.stem.split(' - ', 1)
+        parts = path.stem.split(" - ", 1)
         if len(parts) == 2:
             artist = artist or parts[0].strip()
             title = title or parts[1].strip()
@@ -59,35 +63,39 @@ def _read_track(path: Path) -> dict:
             title = title or path.stem
 
     return {
-        'path': str(path.resolve()),
-        'artist': artist,
-        'title': title,
-        'duration': duration,
-        'album': album,
-        'year': year,
-        'genre': genre,
-        'ext': ext.lstrip('.').upper(),
+        "path": str(path.resolve()),
+        "artist": artist,
+        "title": title,
+        "duration": duration,
+        "album": album,
+        "year": year,
+        "genre": genre,
+        "ext": ext.lstrip(".").upper(),
     }
 
-# pilla la libreria de la cache, para que no tarde tanto en canciones que no se han modificado
+
+# carga la cache de pistas locales desde disco
 def _load_cache() -> dict:
     try:
         if CACHE_FILE.exists():
-            data = json.loads(CACHE_FILE.read_text(encoding='utf-8'))
+            data = json.loads(CACHE_FILE.read_text(encoding="utf-8"))
             if isinstance(data, dict):
                 return data
     except (OSError, ValueError):
         pass
     return {}
 
+
+# guarda la cache de pistas locales en disco
 def _save_cache(cache: dict) -> None:
     try:
         CACHE_FILE.parent.mkdir(parents=True, exist_ok=True)
-        CACHE_FILE.write_text(json.dumps(cache, ensure_ascii=False), encoding='utf-8')
+        CACHE_FILE.write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
     except OSError:
         pass
 
-# busca todas las canciones aplanando las carpetas
+
+# escanea music_dir reutilizando entradas sin cambios por mtime y tamano
 def scan_library(music_dir: str | Path) -> list[dict]:
     root = Path(music_dir)
     if not root.is_dir():
@@ -98,7 +106,7 @@ def scan_library(music_dir: str | Path) -> list[dict]:
         new_cache = {}
         dirty = False
 
-        for p in root.rglob('*'):
+        for p in root.rglob("*"):
             if not p.is_file() or p.suffix.lower() not in AUDIO_EXTS:
                 continue
             try:
@@ -110,27 +118,29 @@ def scan_library(music_dir: str | Path) -> list[dict]:
             cached = old_cache.get(key)
             if (
                 cached
-                and cached.get('mtime') == st.st_mtime
-                and cached.get('size') == st.st_size
-                and isinstance(cached.get('track'), dict)
+                and cached.get("mtime") == st.st_mtime
+                and cached.get("size") == st.st_size
+                and isinstance(cached.get("track"), dict)
             ):
                 new_cache[key] = cached
             else:
                 track = _read_track(p)
                 new_cache[key] = {
-                    'mtime': st.st_mtime,
-                    'size': st.st_size,
-                    'track': track,
+                    "mtime": st.st_mtime,
+                    "size": st.st_size,
+                    "track": track,
                 }
                 dirty = True
 
         if dirty or len(new_cache) != len(old_cache):
             _save_cache(new_cache)
 
-        tracks = [entry['track'] for entry in new_cache.values()]
-        tracks.sort(key=lambda t: (t.get('artist', '').lower(), t.get('title', '').lower()))
+        tracks = [entry["track"] for entry in new_cache.values()]
+        tracks.sort(key=lambda t: (t.get("artist", "").lower(), t.get("title", "").lower()))
         return tracks
 
+
+# carga la cache de fichas de albumes desde disco
 def _load_album_cache() -> dict:
     if not ALBUM_CACHE_FILE.exists():
         return {}
@@ -139,6 +149,8 @@ def _load_album_cache() -> dict:
     except Exception:
         return {}
 
+
+# guarda la cache de fichas de albumes en disco
 def _save_album_cache(cache: dict) -> None:
     try:
         ALBUM_CACHE_FILE.parent.mkdir(parents=True, exist_ok=True)
@@ -146,60 +158,76 @@ def _save_album_cache(cache: dict) -> None:
     except Exception:
         pass
 
+
+# quita el sufijo numerico de desambiguacion de Discogs
 def _clean_discogs_name(name: str) -> str:
     return re.sub(r"\s*\(\d+\)$", "", (name or "")).strip()
 
-def _extract_numbers(text: str) -> list[str]:
-    return re.findall(r"\d+", text or "")
 
-
-def _find_local_series(album: str) -> str:
-    """Busca si el álbum pertenece a alguna playlist/serie local por prefijo o coincidencia."""
-    try:
-        import sheets
-        alb_low = album.strip().lower()
-        best_match = ""
-        for p in sheets.list_playlists(details=False):
-            pname = (p.get("name") or "").strip()
-            plow = pname.lower()
-            if plow and (alb_low == plow or alb_low.startswith(plow + " ") or alb_low.startswith(plow + " -") or alb_low.startswith(plow + ":")):
-                if len(pname) > len(best_match):
-                    best_match = pname
-        return best_match
-    except Exception:
-        return ""
-
-
-def get_album_info(album: str, artist: str = "", year_hint: str = "", token: str = "") -> dict:
-    import sheets
-
-    key = f"v5::{album.strip().lower()}::{artist.strip().lower()}::{year_hint.strip()}"
+# obtiene la ficha de un album combinando Google Sheets y Discogs
+def get_album_info(
+    album: str,
+    artist: str = "",
+    year_hint: str = "",
+    token: str = "",
+    playlist_name: str = "",
+    spreadsheet_id: str = "",
+) -> dict:
+    key = f"v11::{spreadsheet_id}::{playlist_name.strip().lower()}::{album.strip().lower()}::{artist.strip().lower()}"
     cache = _load_album_cache()
-    if key in cache:
+    if key in cache and cache[key].get("found"):
         return cache[key]
 
+    sheet_hit = None
     try:
-        sheet_hit = sheets.find_album_in_sheets(album)
-    except Exception:
-        sheet_hit = None
+        sheet_hit = sheets.find_album_in_sheets(
+            album,
+            playlist_name=playlist_name,
+            spreadsheet_id=spreadsheet_id,
+        )
+    except Exception as e:
+        log.line(f"find_album_in_sheets error ({album}): {e}", "error")
 
     title = (sheet_hit["title"] if sheet_hit and sheet_hit.get("title") else album).strip()
     year = (sheet_hit["year"] if sheet_hit and sheet_hit.get("year") else year_hint).strip()
-    series = sheet_hit["series"] if sheet_hit and sheet_hit.get("series") else ""
+    series = sheet_hit["series"] if sheet_hit and sheet_hit.get("series") else (playlist_name or "")
+    raw_id = str(sheet_hit.get("release_id") or "").strip() if sheet_hit else ""
+    m_id = re.search(r"/release/(\d+)|^(\d+)$", raw_id)
+    release_id = (m_id.group(1) or m_id.group(2)) if m_id else ""
 
     rel = {}
-    try:
-        data = discogs.search(release_title=title, type_="release", token=token, per_page=10)
-        results = data.get("results") or []
-        # Preferir el que coincida en año o formato CD
-        best = next(
-            (r for r in results if year and str(r.get("year") or "") == year),
-            results[0] if results else None,
-        )
-        if best:
-            rel = discogs.release(best["id"], token=token)
-    except Exception:
-        rel = {}
+    if release_id:
+        try:
+            rel = discogs.release(int(release_id), token=token)
+        except Exception as e:
+            log.line(f"Discogs release ID {release_id} failed ({e}), falling back to title search...", "error")
+            rel = {}
+
+    # Solo buscamos por texto en Discogs si tenemos el titulo real sacado de Releases
+    if not rel and sheet_hit and sheet_hit.get("title"):
+        try:
+            data = discogs.search(release_title=title, type_="release", token=token, per_page=10)
+            results = data.get("results") or []
+            if not results:
+                data = discogs.search(query=title, type_="release", token=token, per_page=10)
+                results = data.get("results") or []
+            # Evitar singles sueltos priorizando compilaciones/albumes y coincidencia de ano
+            def _score_res(r: dict) -> tuple[int, int]:
+                fmts = [f.lower() for f in (r.get("format") or [])]
+                year_ok = 1 if (year and str(r.get("year") or "") == year) else 0
+                is_comp = 1 if any(k in fmts for k in ("compilation", "album")) else 0
+                not_single = 0 if ("single" in fmts and not is_comp) else 1
+                return (year_ok, is_comp + not_single)
+            non_singles = [r for r in results if "single" not in [f.lower() for f in (r.get("format") or [])] or any(k in [f.lower() for f in (r.get("format") or [])] for k in ("compilation", "album"))]
+            pool = non_singles or results
+            best = max(pool, key=_score_res) if pool else None
+            if best:
+                rel = discogs.release(best["id"], token=token)
+                if callable(sheet_hit.get("save_release_id")):
+                    sheet_hit["save_release_id"](best["id"])
+        except Exception as e:
+            log.line(f"Discogs album lookup error ({title}): {e}", "error")
+            rel = {}
 
     images = rel.get("images") or []
     discogs_cover = next((img.get("uri") for img in images if img.get("type") == "primary" and img.get("uri")), "")
@@ -234,7 +262,7 @@ def get_album_info(album: str, artist: str = "", year_hint: str = "", token: str
 
     info = {
         "found": bool(sheet_hit or rel),
-        "id": rel.get("id"),
+        "id": rel.get("id") or (int(release_id) if release_id.isdigit() else None),
         "title": title,
         "artist": display_artist,
         "series": series,
@@ -250,6 +278,7 @@ def get_album_info(album: str, artist: str = "", year_hint: str = "", token: str
         "back_cover_url": back_url,
         "discogs_url": rel.get("uri") or "",
     }
-    cache[key] = info
-    _save_album_cache(cache)
+    if info["found"]:
+        cache[key] = info
+        _save_album_cache(cache)
     return info

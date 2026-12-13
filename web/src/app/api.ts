@@ -1,4 +1,4 @@
-import { Injectable, inject, Service, signal } from '@angular/core';
+import { Injectable, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Router } from '@angular/router';
 import { Observable } from 'rxjs';
@@ -33,7 +33,6 @@ export interface Settings {
     music_dir: string;
     share_dir: string;
     listen_port: number;
-    // discogs_token: string;
     credentials_file: string;
     drive_folder: string;
 }
@@ -89,7 +88,6 @@ export class Api {
     private http = inject(HttpClient);
     private router = inject(Router);
 
-    // navega tras fundir la pantalla actual (la siguiente entra con su propio fundido, ver Page)
     go(commands: any[], state?: object) {
         const page = document.querySelector('app-page');
         const nav = () => this.router.navigate(commands, state ? { state } : undefined);
@@ -98,10 +96,8 @@ export class Api {
     }
     private base = '/api';
     playlistsCache = signal<Playlist[]>([]);
-    // true: la lista cambio (run, setup...); Playlists la recarga por detras sin vaciarla
     playlistsStale = signal(false);
     running = signal(false);
-    // ficha ya cargada en la pantalla 2, para que el runner abra con los datos listos
     infoCache = new Map<string, PlaylistInfo>();
 
     playlistsQuick(){
@@ -212,8 +208,22 @@ export class Api {
     playTrack(path: string) {
         return this.http.post(`${this.base}/library/play`, { path });
     }
-    albumInfo(name: string, artist = '') {
-        return this.http.get<AlbumInfo>(`${this.base}/library/album`, { params: { name, artist } });
+    albumInfo(name: string, artist = '', playlist = '') {
+        let matchedPlaylist = playlist;
+        if (!matchedPlaylist) {
+            const albLow = name.trim().toLowerCase();
+            for (const p of this.playlistsCache()) {
+                const pLow = p.name.trim().toLowerCase();
+                if (pLow && (albLow === pLow || albLow.startsWith(pLow + ' ') || albLow.startsWith(pLow + ' -') || albLow.startsWith(pLow + ':'))) {
+                    if (p.name.length > matchedPlaylist.length) {
+                        matchedPlaylist = p.name;
+                    }
+                }
+            }
+        }
+        return this.http.get<AlbumInfo>(`${this.base}/library/album`, {
+            params: { name, artist, playlist: matchedPlaylist }
+        });
     }
     albumCoverUrl(name: string) {
         return `${this.base}/library/album/cover?name=${encodeURIComponent(name)}`;
@@ -228,7 +238,6 @@ export class Api {
                 subscriber.next(JSON.parse(e.data));
             };
             source.onerror = () => {
-                // EventSource reconecta solo (p. ej. tras un reinicio de uvicorn); no cerramos el stream
                 console.warn('events stream reconnecting...');
             };
             return () => source.close();
