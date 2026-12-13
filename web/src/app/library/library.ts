@@ -1,12 +1,13 @@
 import { Component, computed, effect, inject, OnDestroy, OnInit, signal, untracked } from '@angular/core';
 import { AlbumInfo, AliasSyncStatus, Api, ArtistAlias, ArtistInfo, ArtistRecommendation, LibraryTrack } from '../api';
+import { CdCase } from '../cd-case/cd-case';
 import { Page } from '../page/page';
 
 type SortKey = 'name' | 'duration' | 'album' | 'year' | 'genre';
 type FilterType = 'artist' | 'album' | 'genre' | 'series';
 
 @Component({
-  imports: [Page],
+  imports: [Page, CdCase],
   selector: 'app-library',
   styleUrl: './library.scss',
   templateUrl: './library.html',
@@ -27,9 +28,6 @@ export class Library implements OnInit, OnDestroy {
   // Estado de la ficha de álbum
   albumData = signal<AlbumInfo | null>(null);
   albumLoading = signal(false);
-  albumFlipped = signal(false);
-  coverFailed = signal(false);
-  backFailed = signal(false);
   private albumCache = new Map<string, AlbumInfo>();
 
   // Estado de la ficha de artista
@@ -85,10 +83,8 @@ export class Library implements OnInit, OnDestroy {
         } else if (f?.type === 'artist') {
           this.loadArtist(f.value, f.artistId);
           this.albumData.set(null);
-          this.albumFlipped.set(false);
         } else {
           this.albumData.set(null);
-          this.albumFlipped.set(false);
           this.artistData.set(null);
           this.artistRec.set(null);
           this.artistRecEmpty.set(false);
@@ -226,10 +222,6 @@ export class Library implements OnInit, OnDestroy {
   }
 
   private loadAlbum(albumName: string) {
-    this.albumFlipped.set(false);
-    this.coverFailed.set(false);
-    this.backFailed.set(false);
-
     const cached = this.albumCache.get(albumName);
     if (cached) {
       this.albumData.set(cached);
