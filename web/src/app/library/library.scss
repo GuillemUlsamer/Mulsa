@@ -23,6 +23,7 @@
   font-family: 'Segoe UI', Tahoma, sans-serif;
   font-size: 12px;
   box-sizing: border-box;
+  container-type: inline-size;
 }
 
 .nav-bar {
@@ -682,6 +683,7 @@ mark.hl {
   background: #ffffff;
   border: 1px solid #d8dde6;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 
   .k {
     color: #005a9e;
@@ -694,20 +696,38 @@ mark.hl {
   }
 }
 
-/* Ficha compacta de artista */
+/* Ficha compacta de artista en 3 secciones ajustadas al contenido */
 .artist-hero {
-  display: flex;
-  align-items: flex-start;
-  gap: 20px;
-  padding: 14px 20px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: stretch;
+  gap: 16px;
+  padding: 14px 18px;
   background: #f8f9fb;
   border-bottom: 1px solid #c5cad3;
   flex-shrink: 0;
 }
 
+.art-third {
+  min-width: 0;
+  display: flex;
+  overflow: hidden;
+
+  &:not(:last-child) {
+    border-right: 1px solid #d8dde6;
+    padding-right: 16px;
+  }
+}
+
+/* Sección 1: Foto + bio y aliases (ocupa todo el espacio disponible) */
+.art-bio-third {
+  align-items: flex-start;
+  gap: 14px;
+}
+
 .artist-photo-box {
-  width: 128px;
-  height: 128px;
+  width: 118px;
+  height: 118px;
   flex-shrink: 0;
   overflow: hidden;
   background: #e3e5e8;
@@ -729,22 +749,13 @@ mark.hl {
     justify-content: center;
     background: linear-gradient(145deg, #eceff4, #dde2ea);
     color: #4b5563;
-    font-size: 32px;
+    font-size: 30px;
     font-weight: 700;
     letter-spacing: 1px;
   }
 }
 
-.artist-meta {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: stretch;
-  justify-content: space-between;
-  gap: 20px;
-}
-
-.art-left {
+.art-bio-info {
   flex: 1;
   min-width: 0;
   display: flex;
@@ -768,18 +779,19 @@ mark.hl {
 .art-tags {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  max-width: 100%;
+  gap: 3px;
+  width: 100%;
 }
 
 .art-aliases-row {
-  align-items: baseline;
+  align-items: flex-start;
 }
 
 .art-alias-list {
   color: #16181d;
   white-space: normal;
-  line-height: 17px;
+  word-break: break-word;
+  line-height: 16px;
 }
 
 .art-alias-link {
@@ -801,10 +813,10 @@ mark.hl {
   }
 }
 
-/* Zona central-derecha: botón en el "+" y tarjeta grande en el recuadro rojo */
-.art-discover-zone {
-  display: flex;
+/* Sección 2: Ajustada exactamente al ancho del botón + tarjeta */
+.art-discover-third {
   align-items: flex-start;
+  justify-content: flex-start;
   gap: 12px;
   flex-shrink: 0;
 }
@@ -812,8 +824,9 @@ mark.hl {
 .art-discover-controls {
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
+  align-items: flex-start;
   gap: 4px;
+  flex-shrink: 0;
 }
 
 .art-discover-btn {
@@ -841,11 +854,13 @@ mark.hl {
 .art-rec-empty {
   font-size: 11px;
   color: #5b6472;
-  text-align: right;
+  text-align: left;
+  max-width: 145px;
 }
 
 .art-rec-showcase {
-  width: 210px;
+  width: 196px;
+  flex-shrink: 0;
   display: flex;
   flex-direction: column;
   background: #ffffff;
@@ -868,7 +883,7 @@ mark.hl {
 
   .rec-cover-wrap {
     width: 100%;
-    height: 118px;
+    height: 106px;
     background: #e3e5e8;
     border-bottom: 1px solid #d8dde6;
     display: flex;
@@ -894,6 +909,7 @@ mark.hl {
     display: flex;
     flex-direction: column;
     gap: 3px;
+    min-width: 0;
   }
 
   .rec-title {
@@ -909,7 +925,7 @@ mark.hl {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: 6px;
+    gap: 5px;
     font-size: 11px;
     color: #4b5563;
     font-variant-numeric: tabular-nums;
@@ -924,10 +940,25 @@ mark.hl {
   }
 }
 
+/* Sección 3: Discogs arriba a la derecha + Local abajo a la derecha */
+.art-actions-third {
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-shrink: 0;
+}
+
+.art-top-right {
+  display: flex;
+  justify-content: flex-end;
+}
+
 .art-local-row {
   display: flex;
   align-items: center;
   gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 
 .art-unify-btn {
@@ -938,6 +969,7 @@ mark.hl {
   font: inherit;
   font-size: 11px;
   cursor: pointer;
+  white-space: nowrap;
   outline: none;
 
   &:hover {
@@ -950,5 +982,42 @@ mark.hl {
     background: #e5f1fb;
     color: #005a9e;
     font-weight: 600;
+  }
+}
+
+/* Adaptación limpia cuando la ventana es estrecha */
+@container (max-width: 1020px) {
+  .art-discover-third {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .art-rec-showcase {
+    width: 196px;
+    flex: none;
+  }
+}
+
+@container (max-width: 780px) {
+  .artist-hero {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .art-third:not(:last-child) {
+    border-right: none;
+    border-bottom: 1px solid #d8dde6;
+    padding-right: 0;
+    padding-bottom: 12px;
+  }
+
+  .art-discover-third {
+    flex-direction: row;
+    align-items: flex-start;
+  }
+
+  .art-actions-third {
+    flex-direction: row;
+    align-items: center;
   }
 }

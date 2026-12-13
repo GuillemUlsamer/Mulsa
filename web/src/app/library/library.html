@@ -154,19 +154,20 @@
         </div>
       }
 
-      <!-- Ficha compacta de artista cuando se filtra por Artist -->
+      <!-- Ficha compacta de artista en 3 tercios iguales -->
       @if (f.type === 'artist') {
         <div class="artist-hero">
-          <div class="artist-photo-box">
-            @if (artistData()?.has_photo && !artistPhotoFailed()) {
-              <img [src]="api.artistPhotoUrl(f.value)" [alt]="f.value" (error)="artistPhotoFailed.set(true)" />
-            } @else {
-              <div class="no-photo">{{ artistInitials(f.value) }}</div>
-            }
-          </div>
+          <!-- Tercio 1: Foto + info y aliases -->
+          <div class="art-third art-bio-third">
+            <div class="artist-photo-box">
+              @if (artistData()?.has_photo && !artistPhotoFailed()) {
+                <img [src]="api.artistPhotoUrl(f.value)" [alt]="f.value" (error)="artistPhotoFailed.set(true)" />
+              } @else {
+                <div class="no-photo">{{ artistInitials(f.value) }}</div>
+              }
+            </div>
 
-          <div class="artist-meta">
-            <div class="art-left">
+            <div class="art-bio-info">
               <div class="art-head">
                 <h2 class="am-title">{{ artistData()?.name || f.value }}</h2>
                 @if (artistData()?.realname; as real) {
@@ -221,84 +222,87 @@
                 </div>
               }
             </div>
+          </div>
 
-            <!-- Zona central-derecha: botón en el "+" y tarjeta grande en el recuadro rojo -->
-            <div class="art-discover-zone">
-              <div class="art-discover-controls">
-                <button
-                  type="button"
-                  class="art-discover-btn"
-                  (click)="discoverArtistMusic(f.value)"
-                  [disabled]="artistRecLoading()"
-                  title="Pick a random solo release by this artist on Discogs"
-                >
-                  @if (artistRecLoading()) {
-                    Picking random…
-                  } @else if (artistRec()) {
-                    Another random release
-                  } @else {
-                    Discover random release
-                  }
-                </button>
-                @if (artistRecEmpty()) {
-                  <span class="art-rec-empty">No more solo releases found.</span>
+          <!-- Tercio 2: Botón random release + tarjeta con portada y detalles abajo -->
+          <div class="art-third art-discover-third">
+            <div class="art-discover-controls">
+              <button
+                type="button"
+                class="art-discover-btn"
+                (click)="discoverArtistMusic(f.value)"
+                [disabled]="artistRecLoading()"
+                title="Pick a random solo release by this artist on Discogs"
+              >
+                @if (artistRecLoading()) {
+                  Picking random…
+                } @else if (artistRec()) {
+                  Another random release
+                } @else {
+                  Discover random release
                 }
-              </div>
-
-              @if (artistRec(); as rec) {
-                <div
-                  class="art-rec-showcase"
-                  [class.clickable]="Boolean(rec.discogs_url)"
-                  (click)="rec.discogs_url && api.openUrl(rec.discogs_url)"
-                  [title]="rec.discogs_url ? 'Open release on Discogs' : ''"
-                >
-                  <div class="rec-cover-wrap">
-                    @if (rec.thumb_url) {
-                      <img [src]="rec.thumb_url" [alt]="rec.title || ''" />
-                    } @else {
-                      <div class="rec-no-cover">No cover</div>
-                    }
-                  </div>
-
-                  <div class="rec-caption">
-                    <div class="rec-title" [title]="rec.title || ''">{{ rec.title }}</div>
-                    <div class="rec-details">
-                      @if (rec.total_tracks) {
-                        <span>{{ rec.total_tracks }} {{ rec.total_tracks === 1 ? 'track' : 'tracks' }}</span>
-                      }
-                      @if (rec.kind) {
-                        <span class="rec-kind">{{ rec.kind }}</span>
-                      }
-                      @if (rec.year) {
-                        <span>{{ rec.year }}</span>
-                      }
-                    </div>
-                  </div>
-                </div>
+              </button>
+              @if (artistRecEmpty()) {
+                <span class="art-rec-empty">No more solo releases found.</span>
               }
             </div>
 
-            <div class="am-right">
+            @if (artistRec(); as rec) {
+              <div
+                class="art-rec-showcase"
+                [class.clickable]="!!rec.discogs_url"
+                (click)="rec.discogs_url && api.openUrl(rec.discogs_url)"
+                [title]="rec.discogs_url ? 'Open release on Discogs' : ''"
+              >
+                <div class="rec-cover-wrap">
+                  @if (rec.has_cover && rec.id) {
+                    <img [src]="api.artistRecCoverUrl(rec.id)" [alt]="rec.title || ''" />
+                  } @else {
+                    <div class="rec-no-cover">No cover</div>
+                  }
+                </div>
+
+                <div class="rec-caption">
+                  <div class="rec-title" [title]="rec.title || ''">{{ rec.title || 'Untitled release' }}</div>
+                  <div class="rec-details">
+                    @if (rec.total_tracks) {
+                      <span>{{ rec.total_tracks }} {{ rec.total_tracks === 1 ? 'track' : 'tracks' }}</span>
+                    }
+                    @if (rec.kind) {
+                      <span class="rec-kind">{{ rec.kind }}</span>
+                    }
+                    @if (rec.year) {
+                      <span>{{ rec.year }}</span>
+                    }
+                  </div>
+                </div>
+              </div>
+            }
+          </div>
+
+          <!-- Tercio 3: Discogs arriba a la derecha + Local tracks abajo a la derecha -->
+          <div class="art-third art-actions-third">
+            <div class="art-top-right">
               @if (artistData()?.discogs_url; as url) {
                 <button type="button" class="am-discogs-btn" (click)="api.openUrl(url)">Discogs &nearr;</button>
               }
+            </div>
 
-              <div class="art-local-row">
-                @if ((artistData()?.unified_names?.length || 0) > 1) {
-                  <button
-                    type="button"
-                    class="art-unify-btn"
-                    [class.is-active]="unifyAliases()"
-                    (click)="unifyAliases.set(!unifyAliases())"
-                    title="Toggle between all aliases of this artist and only the selected alias"
-                  >
-                    {{ unifyAliases() ? 'All aliases' : 'Only ' + f.value }}
-                  </button>
-                }
-                <div class="am-local">
-                  <span class="k">Local:</span>
-                  <span class="v">{{ artistTracks().length }} tracks</span>
-                </div>
+            <div class="art-local-row">
+              @if ((artistData()?.unified_names?.length || 0) > 1) {
+                <button
+                  type="button"
+                  class="art-unify-btn"
+                  [class.is-active]="unifyAliases()"
+                  (click)="unifyAliases.set(!unifyAliases())"
+                  title="Toggle between all aliases of this artist and only the selected alias"
+                >
+                  {{ unifyAliases() ? 'All aliases' : 'Only ' + f.value }}
+                </button>
+              }
+              <div class="am-local">
+                <span class="k">Local:</span>
+                <span class="v">{{ artistTracks().length }} tracks</span>
               </div>
             </div>
           </div>

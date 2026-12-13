@@ -113,7 +113,7 @@ export interface ArtistRecommendation {
     kind?: string;
     total_tracks?: number;
     label?: string;
-    thumb_url?: string;
+    has_cover?: boolean;
     discogs_url?: string;
 }
 
@@ -281,6 +281,9 @@ export class Api {
         if (artistId) params['artist_id'] = String(artistId);
         if (excludeIds.length) params['exclude'] = excludeIds.join(',');
         return this.http.get<ArtistRecommendation>(`${this.base}/library/artist/recommend`, { params });
+    }
+    artistRecCoverUrl(id: number) {
+        return `${this.base}/library/artist/rec-cover?id=${id}`;
     }
     events(): Observable<LogEvent> {
         return new Observable(subscriber => {

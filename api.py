@@ -23,6 +23,7 @@ import library
 
 api = FastAPI(title="Mulsa")
 _covers = {}  # diccionario de portadas de playlists, para que no se pidan cada vez
+_rec_covers = {}
 _backs = {}   # contraportadas, rellenado al pedir la ficha de una playlist
 _ids = {}     # nombre -> id de Google, para no listar Drive en cada peticion de cabecera
 
@@ -739,7 +740,7 @@ def get_library_artist_recommend(name: str, artist_id: int | None = None, exclud
     token = _config().get("discogs_token", "")
     exclude_ids = [int(x) for x in exclude.split(",") if x.strip().isdigit()]
     try:
-        return library.recommend_artist_release(
+        rec = library.recommend_artist_release(
             name.strip(),
             artist_id=artist_id,
             exclude_ids=exclude_ids,
@@ -747,3 +748,18 @@ def get_library_artist_recommend(name: str, artist_id: int | None = None, exclud
         )
     except Exception as e:
         raise HTTPException(502, f"Discogs error: {e}")
+
+    cover_url = rec.pop("cover_url", "")
+    rid = rec.get("id")
+    if cover_url and rid:
+        _rec_covers[str(rid)] = cover_url
+    rec["has_cover"] = bool(cover_url and rid)
+    return rec
+
+# devuelve la portada cacheada de un lanzamiento recomendado
+@api.get("/library/artist/rec-cover")
+def get_library_artist_rec_cover(id: int):
+    url = _rec_covers.get(str(id))
+    if not url:
+        raise HTTPException(404, "Recommendation has no cover")
+    return Response(content=sheets.fetch_image(url), media_type="image/jpeg")
