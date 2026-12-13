@@ -45,6 +45,14 @@ export class Library implements OnInit {
 
   isAlbumView = computed(() => this.activeFilter()?.type === 'album');
 
+  localArtistsLower = computed(() => {
+    const set = new Set<string>();
+    for (const t of this.tracks()) {
+      if (t.artist) set.add(t.artist.trim().toLowerCase());
+    }
+    return set;
+  });
+
   constructor() {
     effect(() => {
       const f = this.activeFilter();
@@ -84,6 +92,9 @@ export class Library implements OnInit {
           const alb = (t.album || '').toLowerCase();
           return alb === sLow || alb.startsWith(sLow + ' ') || alb.startsWith(sLow + ' -') || alb.startsWith(sLow + ':');
         });
+      } else if (filter.type === 'artist') {
+        const aLow = filter.value.toLowerCase();
+        list = list.filter(t => (t.artist || '').toLowerCase() === aLow);
       } else {
         const field = filter.type;
         list = list.filter(t => t[field] === filter.value);
@@ -109,18 +120,17 @@ export class Library implements OnInit {
     });
   });
 
-  // Pistas locales pertenecientes al álbum filtrado (sin afectar por búsqueda de texto)
   albumTracks = computed(() => {
     const f = this.activeFilter();
     if (f?.type !== 'album') return [];
     return this.tracks().filter(t => t.album === f.value);
   });
 
-  // Pistas locales pertenecientes al artista filtrado
   artistTracks = computed(() => {
     const f = this.activeFilter();
     if (f?.type !== 'artist') return [];
-    return this.tracks().filter(t => t.artist === f.value);
+    const aLow = f.value.toLowerCase();
+    return this.tracks().filter(t => (t.artist || '').toLowerCase() === aLow);
   });
 
   totalDuration = computed(() => {
@@ -211,6 +221,10 @@ export class Library implements OnInit {
     });
   }
 
+  hasLocalArtist(name: string): boolean {
+    return this.localArtistsLower().has(name.trim().toLowerCase());
+  }
+
   discoverArtistMusic(artistName: string) {
     if (this.artistRecLoading()) return;
     const seen = this.seenRecIds.get(artistName) || [];
@@ -260,7 +274,7 @@ export class Library implements OnInit {
     event.stopPropagation();
     if (!value) return;
     const cur = this.activeFilter();
-    if (cur && cur.type === type && cur.value === value) {
+    if (cur && cur.type === type && cur.value.toLowerCase() === value.toLowerCase()) {
       this.activeFilter.set(null);
     } else {
       this.activeFilter.set({ type, value });

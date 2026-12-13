@@ -770,7 +770,7 @@ mark.hl {
   font-size: 12px;
   line-height: 1.4;
   color: #374151;
-  max-width: 720px;
+  max-width: 640px;
 }
 
 .art-tags {
@@ -780,20 +780,24 @@ mark.hl {
   max-width: 100%;
 }
 
-.art-discover-row {
-  margin-top: 6px;
+.art-right {
+  gap: 8px;
+  max-width: 390px;
+}
+
+.art-top-actions {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 6px;
 }
 
 .art-discover-btn {
-  padding: 4px 10px;
+  padding: 3px 9px;
   border: 1px solid #0078d7;
   background: #e5f1fb;
   color: #005a9e;
   font: inherit;
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 600;
   cursor: pointer;
   outline: none;
@@ -809,23 +813,24 @@ mark.hl {
 }
 
 .art-rec-empty {
-  font-size: 11.5px;
+  font-size: 11px;
   color: #5b6472;
+  text-align: right;
 }
 
 .art-rec-card {
-  margin-top: 4px;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   padding: 5px 8px;
   background: #ffffff;
   border: 1px solid #c5cad3;
-  max-width: 520px;
+  width: 100%;
+  box-sizing: border-box;
 
   .rec-thumb {
-    width: 38px;
-    height: 38px;
+    width: 42px;
+    height: 42px;
     object-fit: cover;
     border: 1px solid #d8dde6;
     flex-shrink: 0;
@@ -834,12 +839,38 @@ mark.hl {
   .rec-info {
     display: flex;
     flex-direction: column;
+    gap: 1px;
     min-width: 0;
     flex: 1;
   }
 
+  .rec-badges {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 10px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .rec-kind {
+    padding: 0 4px;
+    background: #e5f1fb;
+    border: 1px solid #99d1ff;
+    color: #005a9e;
+    font-weight: 600;
+  }
+
+  .rec-tracks {
+    color: #1f242e;
+    font-weight: 600;
+  }
+
+  .rec-year {
+    color: #5b6472;
+  }
+
   .rec-title {
-    font-size: 12px;
+    font-size: 11.5px;
     font-weight: 600;
     color: #16181d;
     white-space: nowrap;
@@ -848,10 +879,39 @@ mark.hl {
   }
 
   .rec-sub {
-    font-size: 11px;
+    font-size: 10.5px;
     color: #5b6472;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+}
+
+.art-aliases-row {
+  align-items: baseline;
+}
+
+.art-alias-list {
+  color: #16181d;
+  white-space: normal;
+  line-height: 17px;
+}
+
+.art-alias-link {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: #005a9e;
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+  outline: none;
+
+  &:hover {
+    text-decoration: underline;
+  }
+
+  &.in-library {
+    font-weight: 600;
   }
 }

@@ -88,7 +88,9 @@ export interface ArtistInfo {
     id?: number;
     name: string;
     realname?: string;
-    profile?: string;
+    origin?: string;
+    born?: string;
+    died?: string;
     aliases?: string[];
     groups?: string[];
     discogs_url?: string;
@@ -102,7 +104,8 @@ export interface ArtistRecommendation {
     title?: string;
     artist?: string;
     year?: string;
-    format?: string;
+    kind?: string;
+    total_tracks?: number;
     label?: string;
     thumb_url?: string;
     discogs_url?: string;

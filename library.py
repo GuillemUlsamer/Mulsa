@@ -196,7 +196,6 @@ def get_album_info(
             log.line(f"Discogs release ID {release_id} failed ({e}), falling back to title search...", "error")
             rel = {}
 
-    # Solo buscamos por texto en Discogs si tenemos el titulo real sacado de Releases
     if not rel and sheet_hit and sheet_hit.get("title"):
         try:
             data = discogs.search(release_title=title, type_="release", token=token, per_page=10)
@@ -204,7 +203,6 @@ def get_album_info(
             if not results:
                 data = discogs.search(query=title, type_="release", token=token, per_page=10)
                 results = data.get("results") or []
-            # Evitar singles sueltos priorizando compilaciones/albumes y coincidencia de ano
             def _score_res(r: dict) -> tuple[int, int]:
                 fmts = [f.lower() for f in (r.get("format") or [])]
                 year_ok = 1 if (year and str(r.get("year") or "") == year) else 0
@@ -293,18 +291,93 @@ def _save_artist_cache(cache: dict) -> None:
     except Exception:
         pass
 
-# limpia los codigos de formato BBCode de los perfiles de Discogs
-def _clean_discogs_profile(text: str) -> str:
+# limpia los codigos BBCode del perfil de Discogs sin colapsar saltos de linea
+def _strip_bbcode(text: str) -> str:
     if not text:
         return ""
-    s = re.sub(r"\[/?[a-z]+(?:=[^\]]*)?\]", "", text, flags=re.IGNORECASE)
-    s = re.sub(r"\s+", " ", s).strip()
-    return (s[:280].rsplit(" ", 1)[0] + "...") if len(s) > 280 else s
+    s = re.sub(r"\[a=([^\]]+)\]", r"\1", text)
+    s = re.sub(r"\[l=([^\]]+)\]", r"\1", s)
+    s = re.sub(r"\[url=[^\]]+\]([^\[]+)\[/url\]", r"\1", s, flags=re.IGNORECASE)
+    s = re.sub(r"\[/?[a-z]+(?:=[^\]]*)?\]", "", s, flags=re.IGNORECASE)
+    return s.strip()
 
-# obtiene la ficha de un artista en Discogs con foto, alias, grupos y enlace
+# extrae origen, fecha de nacimiento y fecha de defuncion del perfil de Discogs
+def _extract_artist_bio_facts(profile: str) -> dict:
+    clean = _strip_bbcode(profile)
+    if not clean:
+        return {"origin": "", "born": "", "died": ""}
+
+    origin = ""
+    born = ""
+    died = ""
+
+    # 1) Etiquetas explícitas tipo "Born: ..." / "Died: ..." / "Origin: ..."
+    for line in clean.splitlines():
+        line_s = line.strip()
+        if not origin:
+            m = re.match(r"^(?:Origin|From|Location|Based in|Hometown)\s*:\s*(.+)$", line_s, re.I)
+            if m:
+                origin = m.group(1).strip().rstrip(".")
+        if not born:
+            m = re.match(r"^Born\s*:\s*(.+)$", line_s, re.I)
+            if m:
+                born = m.group(1).strip().rstrip(".")
+        if not died:
+            m = re.match(r"^Died\s*:\s*(.+)$", line_s, re.I)
+            if m:
+                died = m.group(1).strip().rstrip(".")
+
+    first_para = re.sub(r"\s+", " ", clean.split("\n\n")[0]).strip()
+    date_pat = r"(?:(?:\d{1,2}\s+)?(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\.?\s+\d{1,2},?\s+\d{4}|\d{1,2}\s+(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{4}|(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{4}|\d{4})"
+
+    # 2) Patrón clásico entre paréntesis: "(born 12 May 1970, London, UK; died 4 March 2019)"
+    if not born or not died:
+        m_paren = re.search(r"\(([^)]{4,140})\)", first_para)
+        if m_paren:
+            inside = m_paren.group(1)
+            if not born:
+                mb = re.search(rf"\bborn\s+(?:on\s+)?({date_pat})(?:\s+(?:in|at)\s+([^;)\-]+))?", inside, re.I)
+                if mb:
+                    born = mb.group(1).strip()
+                    if not origin and mb.group(2):
+                        origin = mb.group(2).strip(" ,.")
+            if not died:
+                md = re.search(rf"\bdied\s+(?:on\s+)?({date_pat})", inside, re.I)
+                if md:
+                    died = md.group(1).strip()
+            if not born and not died:
+                m_span = re.search(rf"^({date_pat})\s*[–—-]\s*({date_pat})$", inside.strip(), re.I)
+                if m_span:
+                    born = m_span.group(1).strip()
+                    died = m_span.group(2).strip()
+
+    # 3) Patrón narrativo en la primera frase: "... born [date] in [place]" / "... died [date]"
+    if not born:
+        mb = re.search(rf"\bborn\s+(?:on\s+)?({date_pat})(?:\s+(?:in|at)\s+([^.;()]+))?", first_para, re.I)
+        if mb:
+            born = mb.group(1).strip()
+            if not origin and mb.group(2):
+                origin = mb.group(2).strip(" ,.")
+
+    if not died:
+        md = re.search(rf"\bdied\s+(?:on\s+)?({date_pat})", first_para, re.I)
+        if md:
+            died = md.group(1).strip()
+
+    # 4) Origen narrativo: "from London, UK" / "based in Berlin" / "formed in Detroit"
+    if not origin:
+        mo = re.search(r"\b(?:from|based in|hailing from|formed in|originating from)\s+([A-Z][^.;()]{2,55})", first_para)
+        if mo:
+            cand = re.split(r"\b(?:who|which|that|and|with|in \d{4}|since)\b", mo.group(1))[0].strip(" ,.")
+            if 2 <= len(cand) <= 50:
+                origin = cand
+
+    return {"origin": origin[:80], "born": born[:60], "died": died[:60]}
+
+# obtiene la ficha de un artista en Discogs con foto, origen, nacimiento, defuncion y aliases
 def get_artist_info(name: str, token: str = "") -> dict:
     clean_name = name.strip()
-    key = f"v1::{clean_name.lower()}"
+    key = f"v2::{clean_name.lower()}"
     cache = _load_artist_cache()
     if key in cache and cache[key].get("found"):
         return dict(cache[key])
@@ -331,14 +404,17 @@ def get_artist_info(name: str, token: str = "") -> dict:
 
     aliases = [_clean_discogs_name(a.get("name", "")) for a in (art.get("aliases") or []) if a.get("name")]
     groups = [_clean_discogs_name(g.get("name", "")) for g in (art.get("groups") or []) if g.get("name")]
+    bio = _extract_artist_bio_facts(art.get("profile") or "")
 
     info = {
         "found": bool(art),
         "id": art.get("id"),
         "name": _clean_discogs_name(art.get("name", "")) or clean_name,
         "realname": (art.get("realname") or "").strip(),
-        "profile": _clean_discogs_profile(art.get("profile") or ""),
-        "aliases": list(dict.fromkeys(aliases))[:8],
+        "origin": bio["origin"],
+        "born": bio["born"],
+        "died": bio["died"],
+        "aliases": list(dict.fromkeys(aliases))[:12],
         "groups": list(dict.fromkeys(groups))[:8],
         "photo_url": photo_url,
         "discogs_url": art.get("uri") or "",
@@ -348,7 +424,23 @@ def get_artist_info(name: str, token: str = "") -> dict:
         _save_artist_cache(cache)
     return dict(info)
 
-# elige al azar un lanzamiento propio del artista desde Discogs
+# resume el tipo y formato de un lanzamiento de Discogs (Album, EP, Single, Vinyl, etc.)
+def _summarize_release_kind(detail: dict, fallback_format: str = "") -> str:
+    parts = []
+    for f in (detail.get("formats") or []):
+        fname = (f.get("name") or "").strip()
+        descs = [d.strip() for d in (f.get("descriptions") or []) if d and d.strip()]
+        for d in descs:
+            if d.lower() in ("album", "ep", "single", "mini-album", "compilation", "mixtape", "maxi-single", "12\"", "7\"", "10\"", "lp"):
+                parts.append(d)
+        if fname and fname.lower() != "file":
+            parts.append(fname)
+    if not parts and fallback_format:
+        parts = [p.strip() for p in fallback_format.split(",") if p.strip()]
+    unique = list(dict.fromkeys(parts))
+    return ", ".join(unique[:3]) if unique else "Release"
+
+# elige al azar un lanzamiento propio del artista desde Discogs con formato y total de pistas
 def recommend_artist_release(name: str, artist_id: int | None = None, exclude_ids: list[int] | None = None, token: str = "") -> dict:
     aid = artist_id
     if not aid:
@@ -375,17 +467,44 @@ def recommend_artist_release(name: str, artist_id: int | None = None, exclude_id
     pick = random.choice(main_items)
     item_id = pick.get("id")
     is_master = pick.get("type") == "master"
-    discogs_url = f"https://www.discogs.com/{'master' if is_master else 'release'}/{item_id}" if item_id else ""
+
+    detail = {}
+    if item_id:
+        try:
+            detail = discogs.master(int(item_id), token=token) if is_master else discogs.release(int(item_id), token=token)
+        except Exception:
+            detail = {}
+
+    if is_master and detail.get("main_release") and not detail.get("formats"):
+        try:
+            main_rel = discogs.release(int(detail["main_release"]), token=token)
+            if main_rel.get("formats"):
+                detail["formats"] = main_rel["formats"]
+        except Exception:
+            pass
+
+    tracklist = detail.get("tracklist") or []
+    total_tracks = sum(1 for t in tracklist if (t.get("type_") or "track") == "track")
+    kind = _summarize_release_kind(detail, pick.get("format") or "")
+
+    images = detail.get("images") or []
+    thumb_url = (
+        next((img.get("uri150") or img.get("uri") for img in images if img.get("type") == "primary" and (img.get("uri150") or img.get("uri"))), "")
+        or (images[0].get("uri150") or images[0].get("uri") if images else "")
+        or (pick.get("thumb") or "")
+    )
+    discogs_url = detail.get("uri") or (f"https://www.discogs.com/{'master' if is_master else 'release'}/{item_id}" if item_id else "")
 
     return {
         "found": True,
         "id": item_id,
         "is_master": is_master,
-        "title": pick.get("title") or "",
+        "title": detail.get("title") or pick.get("title") or "",
         "artist": _clean_discogs_name(pick.get("artist") or name),
-        "year": str(pick.get("year") or "") if pick.get("year") and str(pick.get("year")) != "0" else "",
-        "format": pick.get("format") or "",
+        "year": str(detail.get("year") or pick.get("year") or "") if str(detail.get("year") or pick.get("year") or "0") != "0" else "",
+        "kind": kind,
+        "total_tracks": total_tracks,
         "label": _clean_discogs_name(pick.get("label") or ""),
-        "thumb_url": pick.get("thumb") or "",
+        "thumb_url": thumb_url,
         "discogs_url": discogs_url,
     }

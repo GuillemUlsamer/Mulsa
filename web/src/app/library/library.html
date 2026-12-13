@@ -177,15 +177,39 @@
               @if (artistLoading()) {
                 <div class="am-loading">Fetching artist info from Discogs…</div>
               } @else if (artistData(); as ad) {
-                @if (ad.profile) {
-                  <p class="art-profile">{{ ad.profile }}</p>
-                }
-
                 <div class="art-tags">
-                  @if (ad.aliases?.length) {
+                  @if (ad.origin) {
                     <div class="am-kv">
+                      <span class="k">Origin:</span>
+                      <span class="v">{{ ad.origin }}</span>
+                    </div>
+                  }
+                  @if (ad.born) {
+                    <div class="am-kv">
+                      <span class="k">Born:</span>
+                      <span class="v">{{ ad.born }}</span>
+                    </div>
+                  }
+                  @if (ad.died) {
+                    <div class="am-kv">
+                      <span class="k">Died:</span>
+                      <span class="v">{{ ad.died }}</span>
+                    </div>
+                  }
+                  @if (ad.aliases?.length) {
+                    <div class="am-kv art-aliases-row">
                       <span class="k">Aliases:</span>
-                      <span class="v">{{ ad.aliases!.join(', ') }}</span>
+                      <span class="art-alias-list">
+                        @for (alias of ad.aliases!; track alias; let last = $last) {
+                          <button
+                            type="button"
+                            class="art-alias-link"
+                            [class.in-library]="hasLocalArtist(alias)"
+                            (click)="toggleFilter('artist', alias, $event)"
+                            [title]="hasLocalArtist(alias) ? 'Filter by alias (tracks in library)' : 'Filter by alias'"
+                          >{{ alias }}</button>@if (!last) {<span>, </span>}
+                        }
+                      </span>
                     </div>
                   }
                   @if (ad.groups?.length) {
@@ -196,51 +220,59 @@
                   }
                 </div>
               }
+            </div>
 
-              <div class="art-discover-row">
+            <div class="am-right art-right">
+              <div class="art-top-actions">
                 <button
                   type="button"
                   class="art-discover-btn"
                   (click)="discoverArtistMusic(f.value)"
                   [disabled]="artistRecLoading()"
+                  title="Pick a random solo release by this artist on Discogs"
                 >
                   @if (artistRecLoading()) {
-                    Searching Discogs…
+                    Picking random…
                   } @else if (artistRec()) {
-                    Try another release
+                    Another random release
                   } @else {
-                    Discover new music
+                    Discover random release
                   }
                 </button>
 
-                @if (artistRecEmpty()) {
-                  <span class="art-rec-empty">No more solo releases found on Discogs.</span>
+                @if (artistData()?.discogs_url; as url) {
+                  <button type="button" class="am-discogs-btn" (click)="api.openUrl(url)">Discogs &nearr;</button>
                 }
               </div>
 
-              @if (artistRec(); as rec) {
+              @if (artistRecEmpty()) {
+                <div class="art-rec-empty">No more solo releases found on Discogs.</div>
+              } @else if (artistRec(); as rec) {
                 <div class="art-rec-card">
                   @if (rec.thumb_url) {
                     <img class="rec-thumb" [src]="rec.thumb_url" [alt]="rec.title || ''" />
                   }
                   <div class="rec-info">
-                    <span class="rec-title">{{ rec.title }}</span>
-                    <span class="rec-sub">
-                      @if (rec.year) { {{ rec.year }} }
-                      @if (rec.format) { · {{ rec.format }} }
-                      @if (rec.label) { · {{ rec.label }} }
-                    </span>
+                    <div class="rec-badges">
+                      @if (rec.kind) {
+                        <span class="rec-kind">{{ rec.kind }}</span>
+                      }
+                      @if (rec.total_tracks) {
+                        <span class="rec-tracks">{{ rec.total_tracks }} {{ rec.total_tracks === 1 ? 'track' : 'tracks' }}</span>
+                      }
+                      @if (rec.year) {
+                        <span class="rec-year">{{ rec.year }}</span>
+                      }
+                    </div>
+                    <span class="rec-title" [title]="rec.title || ''">{{ rec.title }}</span>
+                    @if (rec.label) {
+                      <span class="rec-sub">{{ rec.label }}</span>
+                    }
                   </div>
                   @if (rec.discogs_url; as rurl) {
                     <button type="button" class="am-discogs-btn" (click)="api.openUrl(rurl)">Discogs &nearr;</button>
                   }
                 </div>
-              }
-            </div>
-
-            <div class="am-right">
-              @if (artistData()?.discogs_url; as url) {
-                <button type="button" class="am-discogs-btn" (click)="api.openUrl(url)">Discogs &nearr;</button>
               }
 
               <div class="am-local">
