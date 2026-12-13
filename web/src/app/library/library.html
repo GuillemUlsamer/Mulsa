@@ -200,14 +200,14 @@
                     <div class="am-kv art-aliases-row">
                       <span class="k">Aliases:</span>
                       <span class="art-alias-list">
-                        @for (alias of ad.aliases!; track alias; let last = $last) {
+                        @for (alias of ad.aliases!; track alias.id || alias.name; let last = $last) {
                           <button
                             type="button"
                             class="art-alias-link"
-                            [class.in-library]="hasLocalArtist(alias)"
-                            (click)="toggleFilter('artist', alias, $event)"
-                            [title]="hasLocalArtist(alias) ? 'Filter by alias (tracks in library)' : 'Filter by alias'"
-                          >{{ alias }}</button>@if (!last) {<span>, </span>}
+                            [class.in-library]="hasLocalArtist(alias.name)"
+                            (click)="selectAlias(alias, $event)"
+                            [title]="hasLocalArtist(alias.name) ? 'Filter by alias (tracks in library)' : 'Filter by alias'"
+                          >{{ alias.name }}</button>@if (!last) {<span>, </span>}
                         }
                       </span>
                     </div>
@@ -222,8 +222,9 @@
               }
             </div>
 
-            <div class="am-right art-right">
-              <div class="art-top-actions">
+            <!-- Zona central-derecha: botón en el "+" y tarjeta grande en el recuadro rojo -->
+            <div class="art-discover-zone">
+              <div class="art-discover-controls">
                 <button
                   type="button"
                   class="art-discover-btn"
@@ -239,45 +240,65 @@
                     Discover random release
                   }
                 </button>
-
-                @if (artistData()?.discogs_url; as url) {
-                  <button type="button" class="am-discogs-btn" (click)="api.openUrl(url)">Discogs &nearr;</button>
+                @if (artistRecEmpty()) {
+                  <span class="art-rec-empty">No more solo releases found.</span>
                 }
               </div>
 
-              @if (artistRecEmpty()) {
-                <div class="art-rec-empty">No more solo releases found on Discogs.</div>
-              } @else if (artistRec(); as rec) {
-                <div class="art-rec-card">
-                  @if (rec.thumb_url) {
-                    <img class="rec-thumb" [src]="rec.thumb_url" [alt]="rec.title || ''" />
-                  }
-                  <div class="rec-info">
-                    <div class="rec-badges">
+              @if (artistRec(); as rec) {
+                <div
+                  class="art-rec-showcase"
+                  [class.clickable]="Boolean(rec.discogs_url)"
+                  (click)="rec.discogs_url && api.openUrl(rec.discogs_url)"
+                  [title]="rec.discogs_url ? 'Open release on Discogs' : ''"
+                >
+                  <div class="rec-cover-wrap">
+                    @if (rec.thumb_url) {
+                      <img [src]="rec.thumb_url" [alt]="rec.title || ''" />
+                    } @else {
+                      <div class="rec-no-cover">No cover</div>
+                    }
+                  </div>
+
+                  <div class="rec-caption">
+                    <div class="rec-title" [title]="rec.title || ''">{{ rec.title }}</div>
+                    <div class="rec-details">
+                      @if (rec.total_tracks) {
+                        <span>{{ rec.total_tracks }} {{ rec.total_tracks === 1 ? 'track' : 'tracks' }}</span>
+                      }
                       @if (rec.kind) {
                         <span class="rec-kind">{{ rec.kind }}</span>
                       }
-                      @if (rec.total_tracks) {
-                        <span class="rec-tracks">{{ rec.total_tracks }} {{ rec.total_tracks === 1 ? 'track' : 'tracks' }}</span>
-                      }
                       @if (rec.year) {
-                        <span class="rec-year">{{ rec.year }}</span>
+                        <span>{{ rec.year }}</span>
                       }
                     </div>
-                    <span class="rec-title" [title]="rec.title || ''">{{ rec.title }}</span>
-                    @if (rec.label) {
-                      <span class="rec-sub">{{ rec.label }}</span>
-                    }
                   </div>
-                  @if (rec.discogs_url; as rurl) {
-                    <button type="button" class="am-discogs-btn" (click)="api.openUrl(rurl)">Discogs &nearr;</button>
-                  }
                 </div>
               }
+            </div>
 
-              <div class="am-local">
-                <span class="k">Local:</span>
-                <span class="v">{{ artistTracks().length }} tracks</span>
+            <div class="am-right">
+              @if (artistData()?.discogs_url; as url) {
+                <button type="button" class="am-discogs-btn" (click)="api.openUrl(url)">Discogs &nearr;</button>
+              }
+
+              <div class="art-local-row">
+                @if ((artistData()?.unified_names?.length || 0) > 1) {
+                  <button
+                    type="button"
+                    class="art-unify-btn"
+                    [class.is-active]="unifyAliases()"
+                    (click)="unifyAliases.set(!unifyAliases())"
+                    title="Toggle between all aliases of this artist and only the selected alias"
+                  >
+                    {{ unifyAliases() ? 'All aliases' : 'Only ' + f.value }}
+                  </button>
+                }
+                <div class="am-local">
+                  <span class="k">Local:</span>
+                  <span class="v">{{ artistTracks().length }} tracks</span>
+                </div>
               </div>
             </div>
           </div>
@@ -334,7 +355,7 @@
                   <button
                     type="button"
                     class="filter-link artist-part"
-                    [class.is-filtered]="activeFilter()?.type === 'artist' && activeFilter()?.value === t.artist"
+                    [class.is-filtered]="activeFilter()?.type === 'artist' && activeArtistNameSet().has(t.artist.trim().toLowerCase())"
                     (click)="toggleFilter('artist', t.artist, $event)"
                     title="Filter by artist"
                   >@for (p of highlightParts(t.artist); track $index) {@if (p.match) {<mark class="hl">{{ p.text }}</mark>} @else {{{ p.text }}}}</button>

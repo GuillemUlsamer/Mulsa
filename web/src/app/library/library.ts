@@ -1,5 +1,5 @@
 import { Component, computed, effect, inject, OnInit, signal, untracked } from '@angular/core';
-import { AlbumInfo, Api, ArtistInfo, ArtistRecommendation, LibraryTrack } from '../api';
+import { AlbumInfo, Api, ArtistAlias, ArtistInfo, ArtistRecommendation, LibraryTrack } from '../api';
 import { Page } from '../page/page';
 
 type SortKey = 'name' | 'duration' | 'album' | 'year' | 'genre';
@@ -18,7 +18,9 @@ export class Library implements OnInit {
   loading = signal(true);
   query = signal('');
 
-  activeFilter = signal<{ type: FilterType; value: string } | null>(null);
+  activeFilter = signal<{ type: FilterType; value: string; artistId?: number } | null>(null);
+  artistIdentities = signal<Record<string, string[]>>({});
+  unifyAliases = signal(true);
 
   // Estado de la ficha de álbum
   albumData = signal<AlbumInfo | null>(null);
@@ -53,6 +55,22 @@ export class Library implements OnInit {
     return set;
   });
 
+  // Conjunto de nombres en minusculas pertenecientes al artista activo (incluyendo aliases si esta unificado)
+  activeArtistNameSet = computed(() => {
+    const f = this.activeFilter();
+    if (f?.type !== 'artist') return new Set<string>();
+    const base = f.value.trim().toLowerCase();
+    const set = new Set<string>([base]);
+    if (!this.unifyAliases()) return set;
+
+    const fromData = this.artistData()?.unified_names || [];
+    for (const n of fromData) set.add(n.trim().toLowerCase());
+
+    const fromMap = this.artistIdentities()[base] || [];
+    for (const n of fromMap) set.add(n.trim().toLowerCase());
+    return set;
+  });
+
   constructor() {
     effect(() => {
       const f = this.activeFilter();
@@ -63,7 +81,7 @@ export class Library implements OnInit {
           this.artistRec.set(null);
           this.artistRecEmpty.set(false);
         } else if (f?.type === 'artist') {
-          this.loadArtist(f.value);
+          this.loadArtist(f.value, f.artistId);
           this.albumData.set(null);
           this.albumFlipped.set(false);
         } else {
@@ -93,8 +111,8 @@ export class Library implements OnInit {
           return alb === sLow || alb.startsWith(sLow + ' ') || alb.startsWith(sLow + ' -') || alb.startsWith(sLow + ':');
         });
       } else if (filter.type === 'artist') {
-        const aLow = filter.value.toLowerCase();
-        list = list.filter(t => (t.artist || '').toLowerCase() === aLow);
+        const nameSet = this.activeArtistNameSet();
+        list = list.filter(t => nameSet.has((t.artist || '').trim().toLowerCase()));
       } else {
         const field = filter.type;
         list = list.filter(t => t[field] === filter.value);
@@ -129,8 +147,8 @@ export class Library implements OnInit {
   artistTracks = computed(() => {
     const f = this.activeFilter();
     if (f?.type !== 'artist') return [];
-    const aLow = f.value.toLowerCase();
-    return this.tracks().filter(t => (t.artist || '').toLowerCase() === aLow);
+    const nameSet = this.activeArtistNameSet();
+    return this.tracks().filter(t => nameSet.has((t.artist || '').trim().toLowerCase()));
   });
 
   totalDuration = computed(() => {
@@ -148,6 +166,9 @@ export class Library implements OnInit {
 
   ngOnInit() {
     this.load();
+    this.api.artistIdentities().subscribe({
+      next: map => this.artistIdentities.set(map || {}),
+    });
   }
 
   load() {
@@ -193,12 +214,13 @@ export class Library implements OnInit {
     });
   }
 
-  private loadArtist(artistName: string) {
+  private loadArtist(artistName: string, artistId?: number) {
     this.artistPhotoFailed.set(false);
     this.artistRec.set(null);
     this.artistRecEmpty.set(false);
 
-    const cached = this.artistCache.get(artistName);
+    const cacheKey = artistId ? `id:${artistId}` : `name:${artistName.toLowerCase()}`;
+    const cached = this.artistCache.get(cacheKey);
     if (cached) {
       this.artistData.set(cached);
       this.artistLoading.set(false);
@@ -207,9 +229,17 @@ export class Library implements OnInit {
 
     this.artistData.set(null);
     this.artistLoading.set(true);
-    this.api.artistInfo(artistName).subscribe({
+    this.api.artistInfo(artistName, artistId).subscribe({
       next: info => {
-        this.artistCache.set(artistName, info);
+        this.artistCache.set(cacheKey, info);
+        if (info.id) this.artistCache.set(`id:${info.id}`, info);
+        if (info.unified_names?.length) {
+          const cur = { ...this.artistIdentities() };
+          for (const n of info.unified_names) {
+            cur[n.trim().toLowerCase()] = info.unified_names;
+          }
+          this.artistIdentities.set(cur);
+        }
         if (this.activeFilter()?.type === 'artist' && this.activeFilter()?.value === artistName) {
           this.artistData.set(info);
         }
@@ -219,6 +249,12 @@ export class Library implements OnInit {
         this.artistLoading.set(false);
       },
     });
+  }
+
+  selectAlias(alias: ArtistAlias, event: Event) {
+    event.stopPropagation();
+    if (!alias?.name) return;
+    this.activeFilter.set({ type: 'artist', value: alias.name, artistId: alias.id });
   }
 
   hasLocalArtist(name: string): boolean {

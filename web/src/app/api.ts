@@ -83,6 +83,11 @@ export interface AlbumInfo {
     has_back_cover?: boolean;
 }
 
+export interface ArtistAlias {
+    id?: number;
+    name: string;
+}
+
 export interface ArtistInfo {
     found: boolean;
     id?: number;
@@ -91,8 +96,9 @@ export interface ArtistInfo {
     origin?: string;
     born?: string;
     died?: string;
-    aliases?: string[];
+    aliases?: ArtistAlias[];
     groups?: string[];
+    unified_names?: string[];
     discogs_url?: string;
     has_photo?: boolean;
 }
@@ -259,10 +265,13 @@ export class Api {
     albumBackCoverUrl(name: string) {
         return `${this.base}/library/album/back-cover?name=${encodeURIComponent(name)}`;
     }
-    artistInfo(name: string) {
-        return this.http.get<ArtistInfo>(`${this.base}/library/artist`, {
-            params: { name }
-        });
+    artistInfo(name: string, artistId?: number) {
+        const params: Record<string, string> = { name };
+        if (artistId) params['artist_id'] = String(artistId);
+        return this.http.get<ArtistInfo>(`${this.base}/library/artist`, { params });
+    }
+    artistIdentities() {
+        return this.http.get<Record<string, string[]>>(`${this.base}/library/artist-identities`);
     }
     artistPhotoUrl(name: string) {
         return `${this.base}/library/artist/photo?name=${encodeURIComponent(name)}`;

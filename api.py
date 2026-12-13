@@ -693,21 +693,35 @@ def get_library_album_back_cover(name: str):
 
 # devuelve la ficha de un artista en Discogs y cachea su foto
 @api.get("/library/artist")
-def get_library_artist(name: str):
+def get_library_artist(name: str, artist_id: int | None = None):
     if not name.strip():
         raise HTTPException(400, "Artist name is required.")
     token = _config().get("discogs_token", "")
+    music_dir = _config().get("music_dir", str(bootstrap.DEFAULT_MUSIC_DIR))
+    low = name.strip().lower()
+    local_tracks = [t for t in library.scan_library(music_dir) if (t.get("artist") or "").strip().lower() == low]
     try:
-        info = library.get_artist_info(name.strip(), token=token)
+        info = library.get_artist_info(
+            name.strip(),
+            artist_id=artist_id,
+            local_tracks=local_tracks,
+            token=token,
+        )
     except Exception as e:
         raise HTTPException(502, f"Discogs error: {e}")
 
-    key = name.strip().lower()
     photo_url = info.pop("photo_url", "")
     if photo_url:
-        _artist_photos[key] = photo_url
+        _artist_photos[low] = photo_url
+        if info.get("name"):
+            _artist_photos[info["name"].strip().lower()] = photo_url
     info["has_photo"] = bool(photo_url)
     return info
+
+# devuelve el mapa de identidades unificadas de artistas y aliases
+@api.get("/library/artist-identities")
+def get_library_artist_identities():
+    return library.get_artist_identities()
 
 # devuelve la foto cacheada de un artista de la libreria
 @api.get("/library/artist/photo")
