@@ -4,7 +4,6 @@
 
   <div class="explorer">
     <!-- Barra de ruta / filtro activo + buscador -->
-    <!-- Barra de ruta / filtro activo + buscador -->
     <div class="nav-bar">
       <div class="breadcrumbs">
         <button type="button" class="crumb root" (click)="clearAllFilters()">All Music</button>
@@ -149,6 +148,104 @@
                 <span class="v">
                   {{ albumTracks().length }}@if (albumData()?.total_tracks) { / {{ albumData()!.total_tracks }}} tracks
                 </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      }
+
+      <!-- Ficha compacta de artista cuando se filtra por Artist -->
+      @if (f.type === 'artist') {
+        <div class="artist-hero">
+          <div class="artist-photo-box">
+            @if (artistData()?.has_photo && !artistPhotoFailed()) {
+              <img [src]="api.artistPhotoUrl(f.value)" [alt]="f.value" (error)="artistPhotoFailed.set(true)" />
+            } @else {
+              <div class="no-photo">{{ artistInitials(f.value) }}</div>
+            }
+          </div>
+
+          <div class="artist-meta">
+            <div class="art-left">
+              <div class="art-head">
+                <h2 class="am-title">{{ artistData()?.name || f.value }}</h2>
+                @if (artistData()?.realname; as real) {
+                  <span class="art-realname">({{ real }})</span>
+                }
+              </div>
+
+              @if (artistLoading()) {
+                <div class="am-loading">Fetching artist info from Discogs…</div>
+              } @else if (artistData(); as ad) {
+                @if (ad.profile) {
+                  <p class="art-profile">{{ ad.profile }}</p>
+                }
+
+                <div class="art-tags">
+                  @if (ad.aliases?.length) {
+                    <div class="am-kv">
+                      <span class="k">Aliases:</span>
+                      <span class="v">{{ ad.aliases!.join(', ') }}</span>
+                    </div>
+                  }
+                  @if (ad.groups?.length) {
+                    <div class="am-kv">
+                      <span class="k">Groups:</span>
+                      <span class="v">{{ ad.groups!.join(', ') }}</span>
+                    </div>
+                  }
+                </div>
+              }
+
+              <div class="art-discover-row">
+                <button
+                  type="button"
+                  class="art-discover-btn"
+                  (click)="discoverArtistMusic(f.value)"
+                  [disabled]="artistRecLoading()"
+                >
+                  @if (artistRecLoading()) {
+                    Searching Discogs…
+                  } @else if (artistRec()) {
+                    Try another release
+                  } @else {
+                    Discover new music
+                  }
+                </button>
+
+                @if (artistRecEmpty()) {
+                  <span class="art-rec-empty">No more solo releases found on Discogs.</span>
+                }
+              </div>
+
+              @if (artistRec(); as rec) {
+                <div class="art-rec-card">
+                  @if (rec.thumb_url) {
+                    <img class="rec-thumb" [src]="rec.thumb_url" [alt]="rec.title || ''" />
+                  }
+                  <div class="rec-info">
+                    <span class="rec-title">{{ rec.title }}</span>
+                    <span class="rec-sub">
+                      @if (rec.year) { {{ rec.year }} }
+                      @if (rec.format) { · {{ rec.format }} }
+                      @if (rec.label) { · {{ rec.label }} }
+                    </span>
+                  </div>
+                  @if (rec.discogs_url; as rurl) {
+                    <button type="button" class="am-discogs-btn" (click)="api.openUrl(rurl)">Discogs &nearr;</button>
+                  }
+                </div>
+              }
+            </div>
+
+            <div class="am-right">
+              @if (artistData()?.discogs_url; as url) {
+                <button type="button" class="am-discogs-btn" (click)="api.openUrl(url)">Discogs &nearr;</button>
+              }
+
+              <div class="am-local">
+                <span class="k">Local:</span>
+                <span class="v">{{ artistTracks().length }} tracks</span>
               </div>
             </div>
           </div>

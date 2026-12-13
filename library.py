@@ -1,4 +1,5 @@
 import json
+import random
 import re
 import threading
 from pathlib import Path
@@ -13,10 +14,10 @@ import log
 import sheets
 
 ALBUM_CACHE_FILE = bootstrap.APP_DIR / "album_cache.json"
+ARTIST_CACHE_FILE = bootstrap.APP_DIR / "artist_cache.json"
 CACHE_FILE = bootstrap.CACHE_DIR / "library.json"
 AUDIO_EXTS = {".mp3", ".flac"}
 _lock = threading.Lock()
-
 
 # devuelve el primer valor limpio de una etiqueta de audio
 def _first_tag(tags, key):
@@ -26,7 +27,6 @@ def _first_tag(tags, key):
     if not vals:
         return ""
     return str(vals[0]).strip()
-
 
 # lee los metadatos de un archivo mp3 o flac
 def _read_track(path: Path) -> dict:
@@ -73,7 +73,6 @@ def _read_track(path: Path) -> dict:
         "ext": ext.lstrip(".").upper(),
     }
 
-
 # carga la cache de pistas locales desde disco
 def _load_cache() -> dict:
     try:
@@ -85,7 +84,6 @@ def _load_cache() -> dict:
         pass
     return {}
 
-
 # guarda la cache de pistas locales en disco
 def _save_cache(cache: dict) -> None:
     try:
@@ -93,7 +91,6 @@ def _save_cache(cache: dict) -> None:
         CACHE_FILE.write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
     except OSError:
         pass
-
 
 # escanea music_dir reutilizando entradas sin cambios por mtime y tamano
 def scan_library(music_dir: str | Path) -> list[dict]:
@@ -139,7 +136,6 @@ def scan_library(music_dir: str | Path) -> list[dict]:
         tracks.sort(key=lambda t: (t.get("artist", "").lower(), t.get("title", "").lower()))
         return tracks
 
-
 # carga la cache de fichas de albumes desde disco
 def _load_album_cache() -> dict:
     if not ALBUM_CACHE_FILE.exists():
@@ -149,7 +145,6 @@ def _load_album_cache() -> dict:
     except Exception:
         return {}
 
-
 # guarda la cache de fichas de albumes en disco
 def _save_album_cache(cache: dict) -> None:
     try:
@@ -158,11 +153,9 @@ def _save_album_cache(cache: dict) -> None:
     except Exception:
         pass
 
-
 # quita el sufijo numerico de desambiguacion de Discogs
 def _clean_discogs_name(name: str) -> str:
     return re.sub(r"\s*\(\d+\)$", "", (name or "")).strip()
-
 
 # obtiene la ficha de un album combinando Google Sheets y Discogs
 def get_album_info(
@@ -282,3 +275,117 @@ def get_album_info(
         cache[key] = info
         _save_album_cache(cache)
     return info
+
+# carga la cache de fichas de artistas desde disco
+def _load_artist_cache() -> dict:
+    if not ARTIST_CACHE_FILE.exists():
+        return {}
+    try:
+        return json.loads(ARTIST_CACHE_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+# guarda la cache de fichas de artistas en disco
+def _save_artist_cache(cache: dict) -> None:
+    try:
+        ARTIST_CACHE_FILE.parent.mkdir(parents=True, exist_ok=True)
+        ARTIST_CACHE_FILE.write_text(json.dumps(cache, ensure_ascii=False, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+
+# limpia los codigos de formato BBCode de los perfiles de Discogs
+def _clean_discogs_profile(text: str) -> str:
+    if not text:
+        return ""
+    s = re.sub(r"\[/?[a-z]+(?:=[^\]]*)?\]", "", text, flags=re.IGNORECASE)
+    s = re.sub(r"\s+", " ", s).strip()
+    return (s[:280].rsplit(" ", 1)[0] + "...") if len(s) > 280 else s
+
+# obtiene la ficha de un artista en Discogs con foto, alias, grupos y enlace
+def get_artist_info(name: str, token: str = "") -> dict:
+    clean_name = name.strip()
+    key = f"v1::{clean_name.lower()}"
+    cache = _load_artist_cache()
+    if key in cache and cache[key].get("found"):
+        return dict(cache[key])
+
+    art = {}
+    try:
+        data = discogs.search(query=clean_name, type_="artist", token=token, per_page=10)
+        results = data.get("results") or []
+        target_low = clean_name.lower()
+        best = next(
+            (r for r in results if _clean_discogs_name(r.get("title", "")).lower() == target_low),
+            results[0] if results else None,
+        )
+        if best:
+            art = discogs.artist(best["id"], token=token)
+    except Exception as e:
+        log.line(f"Discogs artist lookup error ({clean_name}): {e}", "error")
+        art = {}
+
+    images = art.get("images") or []
+    photo_url = next((img.get("uri") for img in images if img.get("type") == "primary" and img.get("uri")), "")
+    if not photo_url and images:
+        photo_url = images[0].get("uri") or ""
+
+    aliases = [_clean_discogs_name(a.get("name", "")) for a in (art.get("aliases") or []) if a.get("name")]
+    groups = [_clean_discogs_name(g.get("name", "")) for g in (art.get("groups") or []) if g.get("name")]
+
+    info = {
+        "found": bool(art),
+        "id": art.get("id"),
+        "name": _clean_discogs_name(art.get("name", "")) or clean_name,
+        "realname": (art.get("realname") or "").strip(),
+        "profile": _clean_discogs_profile(art.get("profile") or ""),
+        "aliases": list(dict.fromkeys(aliases))[:8],
+        "groups": list(dict.fromkeys(groups))[:8],
+        "photo_url": photo_url,
+        "discogs_url": art.get("uri") or "",
+    }
+    if info["found"]:
+        cache[key] = info
+        _save_artist_cache(cache)
+    return dict(info)
+
+# elige al azar un lanzamiento propio del artista desde Discogs
+def recommend_artist_release(name: str, artist_id: int | None = None, exclude_ids: list[int] | None = None, token: str = "") -> dict:
+    aid = artist_id
+    if not aid:
+        info = get_artist_info(name, token=token)
+        aid = info.get("id")
+    if not aid:
+        return {"found": False}
+
+    excluded = set(exclude_ids or [])
+    try:
+        data = discogs.artist_releases(int(aid), token=token, per_page=100, page=1)
+        releases = data.get("releases") or []
+    except Exception as e:
+        log.line(f"Discogs artist releases error ({name}): {e}", "error")
+        return {"found": False}
+
+    main_items = [
+        r for r in releases
+        if (r.get("role") or "Main") == "Main" and r.get("id") not in excluded
+    ]
+    if not main_items:
+        return {"found": False}
+
+    pick = random.choice(main_items)
+    item_id = pick.get("id")
+    is_master = pick.get("type") == "master"
+    discogs_url = f"https://www.discogs.com/{'master' if is_master else 'release'}/{item_id}" if item_id else ""
+
+    return {
+        "found": True,
+        "id": item_id,
+        "is_master": is_master,
+        "title": pick.get("title") or "",
+        "artist": _clean_discogs_name(pick.get("artist") or name),
+        "year": str(pick.get("year") or "") if pick.get("year") and str(pick.get("year")) != "0" else "",
+        "format": pick.get("format") or "",
+        "label": _clean_discogs_name(pick.get("label") or ""),
+        "thumb_url": pick.get("thumb") or "",
+        "discogs_url": discogs_url,
+    }

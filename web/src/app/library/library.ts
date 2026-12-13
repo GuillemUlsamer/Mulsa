@@ -1,5 +1,5 @@
 import { Component, computed, effect, inject, OnInit, signal, untracked } from '@angular/core';
-import { AlbumInfo, Api, LibraryTrack } from '../api';
+import { AlbumInfo, Api, ArtistInfo, ArtistRecommendation, LibraryTrack } from '../api';
 import { Page } from '../page/page';
 
 type SortKey = 'name' | 'duration' | 'album' | 'year' | 'genre';
@@ -28,6 +28,16 @@ export class Library implements OnInit {
   backFailed = signal(false);
   private albumCache = new Map<string, AlbumInfo>();
 
+  // Estado de la ficha de artista
+  artistData = signal<ArtistInfo | null>(null);
+  artistLoading = signal(false);
+  artistPhotoFailed = signal(false);
+  artistRec = signal<ArtistRecommendation | null>(null);
+  artistRecLoading = signal(false);
+  artistRecEmpty = signal(false);
+  private artistCache = new Map<string, ArtistInfo>();
+  private seenRecIds = new Map<string, number[]>();
+
   sortBy = signal<SortKey>('name');
   sortDir = signal<1 | -1>(1);
   selectedPath = signal<string | null>(null);
@@ -41,9 +51,19 @@ export class Library implements OnInit {
       untracked(() => {
         if (f?.type === 'album') {
           this.loadAlbum(f.value);
+          this.artistData.set(null);
+          this.artistRec.set(null);
+          this.artistRecEmpty.set(false);
+        } else if (f?.type === 'artist') {
+          this.loadArtist(f.value);
+          this.albumData.set(null);
+          this.albumFlipped.set(false);
         } else {
           this.albumData.set(null);
           this.albumFlipped.set(false);
+          this.artistData.set(null);
+          this.artistRec.set(null);
+          this.artistRecEmpty.set(false);
         }
       });
     });
@@ -57,7 +77,7 @@ export class Library implements OnInit {
 
     let list = this.tracks();
 
-      if (filter) {
+    if (filter) {
       if (filter.type === 'series') {
         const sLow = filter.value.toLowerCase();
         list = list.filter(t => {
@@ -94,6 +114,13 @@ export class Library implements OnInit {
     const f = this.activeFilter();
     if (f?.type !== 'album') return [];
     return this.tracks().filter(t => t.album === f.value);
+  });
+
+  // Pistas locales pertenecientes al artista filtrado
+  artistTracks = computed(() => {
+    const f = this.activeFilter();
+    if (f?.type !== 'artist') return [];
+    return this.tracks().filter(t => t.artist === f.value);
   });
 
   totalDuration = computed(() => {
@@ -154,6 +181,70 @@ export class Library implements OnInit {
         this.albumLoading.set(false);
       },
     });
+  }
+
+  private loadArtist(artistName: string) {
+    this.artistPhotoFailed.set(false);
+    this.artistRec.set(null);
+    this.artistRecEmpty.set(false);
+
+    const cached = this.artistCache.get(artistName);
+    if (cached) {
+      this.artistData.set(cached);
+      this.artistLoading.set(false);
+      return;
+    }
+
+    this.artistData.set(null);
+    this.artistLoading.set(true);
+    this.api.artistInfo(artistName).subscribe({
+      next: info => {
+        this.artistCache.set(artistName, info);
+        if (this.activeFilter()?.type === 'artist' && this.activeFilter()?.value === artistName) {
+          this.artistData.set(info);
+        }
+        this.artistLoading.set(false);
+      },
+      error: () => {
+        this.artistLoading.set(false);
+      },
+    });
+  }
+
+  discoverArtistMusic(artistName: string) {
+    if (this.artistRecLoading()) return;
+    const seen = this.seenRecIds.get(artistName) || [];
+    const artistId = this.artistData()?.id;
+
+    this.artistRecLoading.set(true);
+    this.artistRecEmpty.set(false);
+    this.api.artistRecommend(artistName, artistId, seen).subscribe({
+      next: rec => {
+        if (this.activeFilter()?.type === 'artist' && this.activeFilter()?.value === artistName) {
+          if (rec.found) {
+            this.artistRec.set(rec);
+            if (rec.id) {
+              this.seenRecIds.set(artistName, [...seen, rec.id]);
+            }
+          } else {
+            this.artistRecEmpty.set(true);
+          }
+        }
+        this.artistRecLoading.set(false);
+      },
+      error: () => {
+        this.artistRecLoading.set(false);
+      },
+    });
+  }
+
+  artistInitials(name: string): string {
+    return name
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map(p => p[0].toUpperCase())
+      .join('');
   }
 
   sort(key: SortKey) {

@@ -37,11 +37,11 @@ window = None  # se setea desde main.py
 
 _album_covers = {}
 _album_backs = {}
+_artist_photos = {}
 
 # ---------- eventos (SSE) ----------
 _clients = []
 _clients_lock = threading.Lock()
-
 
 # envia cada evento de log a todos los clientes SSE conectados
 def _log_handler(kind, song_id, text, tag):
@@ -50,10 +50,8 @@ def _log_handler(kind, song_id, text, tag):
         for q in _clients:
             q.put(event)
 
-
 log.set_handler(_log_handler)
 log.open_file(bootstrap.APP_DIR / 'mulsa.log')
-
 
 # stream SSE para enviar eventos en vivo al frontend
 @api.get("/events")
@@ -77,7 +75,6 @@ def events():
 
     return StreamingResponse(stream(), media_type="text/event-stream")
 
-
 # ---------- playlists ----------
 # lista todas las playlists disponibles y cachea sus IDs
 @api.get("/playlists")
@@ -90,7 +87,6 @@ def playlists(details: bool = True):
         _covers.update({p["title"]: p["image_url"] for p in result})
     return [{"name": p["title"], "cover_url": p["image_url"], "year": p["year"], "volumes": p["volumes"], "source": p["source"]} for p in result]
 
-
 # portada, ano y volumenes de una playlist; la estanteria lo pide por cada una tras la lista rapida
 @api.get("/playlists/{name}/header")
 def playlist_header(name: str):
@@ -102,7 +98,6 @@ def playlist_header(name: str):
         threading.Thread(target=lambda: sheets.fetch_image(back_url), daemon=True).start()
     return {"cover_url": cover_url, "year": year, "volumes": volumes}
 
-
 # busca la playlist por su nombre y devuelve la portada
 @api.get("/playlists/{name}/cover")
 def playlist_cover(name: str):
@@ -110,7 +105,6 @@ def playlist_cover(name: str):
     if not url:
         raise HTTPException(404, "playlist has no cover")
     return Response(content=sheets.fetch_image(url), media_type="image/jpeg")
-
 
 # ficha de una playlist (disco seleccionado): temas, contadores y contraportada
 @api.get("/playlists/{name}/info")
@@ -125,7 +119,6 @@ def playlist_info(name: str):
     info["back_cover"] = bool(_backs[name])
     return info
 
-
 @api.get("/playlists/{name}/back-cover")
 def playlist_back_cover(name: str):
     url = _backs.get(name) or sheets.get_cached_back_cover(name)
@@ -134,17 +127,14 @@ def playlist_back_cover(name: str):
     _backs[name] = url
     return Response(content=sheets.fetch_image(url), media_type="image/jpeg")
 
-
 def _client():
     client = sheets.setup_gspread()
     if not client:
         raise HTTPException(400, "Sign in with Google first.")
     return client
 
-
 # ---------- ejecucion ----------
 _run_thread = None
-
 
 @api.post("/run/{name}")
 def run(name: str, body: dict | None = Body(default=None)):
@@ -161,28 +151,23 @@ def run(name: str, body: dict | None = Body(default=None)):
     _run_thread.start()
     return {"status": "started"}
 
-
 @api.post("/stop")
 def stop():
     manager.stop_manager()
     return {"status": "stopping"}
 
-
 @api.get("/status")
 def status():
     return {"running": bool(_run_thread and _run_thread.is_alive())}
-
 
 @api.get("/summary")
 def run_summary():
     return Response(content=log.summary_text(), media_type="text/plain")
 
-
 @api.get("/log")
 def full_log():
     detailed = (bootstrap.APP_DIR / 'mulsa.log').read_text(encoding='utf-8')
     return Response(content=log.summary_text() + "\n\n----- detailed -----\n" + detailed, media_type="text/plain")
-
 
 # ---------- settings ----------
 @api.get("/settings")
@@ -209,24 +194,20 @@ def get_settings():
         "drive_folder": drive_folder
     }
 
-
 @api.get("/auth/google")
 def google_status():
     return {"connected": gauth.load_credentials() is not None}
-
 
 @api.get("/auth/google/picker")
 def google_picker():
     creds = gauth.load_credentials()
     return {"token": creds.token if creds else None, "api_key": gauth.PICKER_API_KEY, "app_id": gauth.PROJECT_NUMBER}
 
-
 @api.post("/picker/open")
 def picker_open(body: dict):
     suffix = "?mode=folder" if body.get("mode") == "folder" else ""
     webbrowser.open(body["origin"] + "/picker.html" + suffix)
     return {"status": "opened"}
-
 
 @api.delete("/settings/drive-folder")
 def clear_drive_folder():
@@ -238,7 +219,6 @@ def clear_drive_folder():
             json.dump(config, f, indent=2)
     return {"status": "ok"}
 
-
 @api.post("/open-url")
 def open_url(body: dict):
     url = body.get("url", "")
@@ -246,7 +226,6 @@ def open_url(body: dict):
         raise HTTPException(400, "only Google Docs or Discogs links")
     webbrowser.open(url)
     return {"status": "opened"}
-
 
 @api.post("/playlists/google")
 def add_google_playlists(body: dict):
@@ -267,7 +246,6 @@ def add_google_playlists(body: dict):
     log.line(message, "done")
     return {"message": message}
 
-
 @api.post("/auth/google")
 def google_login():
     def work():
@@ -279,12 +257,10 @@ def google_login():
     threading.Thread(target=work, daemon=True).start()
     return {"status": "started"}
 
-
 @api.delete("/auth/google")
 def google_logout():
     gauth.logout()
     return {"status": "ok"}
-
 
 @api.post("/settings")
 def save_settings(body: dict):
@@ -325,7 +301,6 @@ def save_settings(body: dict):
     threading.Thread(target=work, daemon=True).start()
     return {"status": "started"}
 
-
 @api.post("/pick-folder")
 def pick_folder():
     if window is None:
@@ -333,14 +308,12 @@ def pick_folder():
     result = window.create_file_dialog(webview.FOLDER_DIALOG)
     return {"path": result[0] if result else None}
 
-
 @api.post("/pick-file")
 def pick_file(types: str = "JSON (*.json)"):
     if window is None:
         raise HTTPException(501, "no native window")
     result = window.create_file_dialog(webview.OPEN_DIALOG, file_types=(types,))
     return {"path": result[0] if result else None}
-
 
 @api.post("/playlists/import")
 def import_playlist():
@@ -351,11 +324,9 @@ def import_playlist():
         return {"name": None}
     return {"name": sheets.import_xlsx(result[0])}
 
-
 # ---------- crear y rellenar playlists de Google ----------
 def _config():
     return bootstrap.load_config() if bootstrap.CONFIG_FILE.exists() else {}
-
 
 def _open_playlist(name):
     client = sheets.setup_gspread()
@@ -365,7 +336,6 @@ def _open_playlist(name):
         return client.open(name)
     except gspread.exceptions.SpreadsheetNotFound:
         raise HTTPException(404, f"Playlist '{name}' not found in Google.")
-
 
 def _background(fn, done_msg):
     def work():
@@ -377,7 +347,6 @@ def _background(fn, done_msg):
     threading.Thread(target=work, daemon=True).start()
     return {"status": "started"}
 
-
 @api.delete("/playlists/{name}")
 def delete_playlist(name: str):
     path = sheets.xlsx_path(name)
@@ -388,7 +357,6 @@ def delete_playlist(name: str):
     if not client or not sheets.trash_sheet(client, name):
         raise HTTPException(404, f"Playlist '{name}' not found.")
     return {"status": "trashed"}
-
 
 @api.patch("/playlists/{name}")
 def rename_playlist(name: str, body: dict):
@@ -417,13 +385,11 @@ def rename_playlist(name: str, body: dict):
         _backs[new_name] = _backs.pop(name)
     return {"name": new_name}
 
-
 @api.get("/playlists/{name}/volumes")
 def playlist_volumes(name: str):
     spreadsheet = _open_playlist(name)
     return {"url": spreadsheet.url,
             "volumes": [ws.title for ws in spreadsheet.worksheets() if ws.title != sheets.RELEASES_SHEET]}
-
 
 @api.post("/playlists/new")
 def new_playlist(body: dict):
@@ -437,18 +403,15 @@ def new_playlist(body: dict):
     sheets.setup_sheet(spreadsheet, int(body.get("volumes", 1)))
     return {"name": name}
 
-
 @api.post("/playlists/{name}/setup")
 def setup_playlist(name: str, body: dict):
     sheets.setup_sheet(_open_playlist(name), int(body.get("volumes", 1)))
     return {"status": "ok"}
 
-
 @api.post("/playlists/{name}/volumes/add")
 def add_playlist_volume(name: str):
     vol = sheets.add_volume(_open_playlist(name))
     return {"volume": vol}
-
 
 @api.delete("/playlists/{name}/volumes/{volume}")
 def delete_playlist_volume(name: str, volume: str):
@@ -458,13 +421,11 @@ def delete_playlist_volume(name: str, volume: str):
     except Exception as e:
         raise HTTPException(400, str(e))
 
-
 @api.post("/playlists/{name}/import-list")
 def import_list(name: str, body: dict):
     spreadsheet = _open_playlist(name)
     token = _config().get("discogs_token", "")
     return _background(lambda: sheets.import_list(spreadsheet, body["list_id"], token), "Import finished.")
-
 
 @api.post("/playlists/{name}/import-release")
 def import_release(name: str, body: dict):
@@ -472,14 +433,12 @@ def import_release(name: str, body: dict):
     token = _config().get("discogs_token", "")
     return _background(lambda: sheets.import_release(spreadsheet, body["volume"], body["release_id"], token), "Import finished.")
 
-
 def _normalize_title(title: str) -> str:
     s = title.lower().strip()
     for prefix in ("various - ", "various artists - "):
         if s.startswith(prefix):
             s = s[len(prefix):].strip()
     return s
-
 
 def _score_release(r: dict, query: str) -> int:
     q = _normalize_title(query)
@@ -498,7 +457,6 @@ def _score_release(r: dict, query: str) -> int:
         score += 25
     return score
 
-
 def _dedupe_results(items: list) -> list:
     seen = set()
     unique = []
@@ -510,7 +468,6 @@ def _dedupe_results(items: list) -> list:
         seen.add(key)
         unique.append(item)
     return unique
-
 
 def _format_search_results(raw_results: list, query: str, sort_by_year: bool = False) -> list:
     if sort_by_year:
@@ -532,7 +489,6 @@ def _format_search_results(raw_results: list, query: str, sort_by_year: bool = F
     ]
     return _dedupe_results(items)
 
-
 @api.get("/discogs/search")
 def search_discogs(q: str = "", type: str = "release", page: int = 1):
     if not q.strip():
@@ -549,7 +505,6 @@ def search_discogs(q: str = "", type: str = "release", page: int = 1):
         }
     except Exception as e:
         raise HTTPException(502, f"Discogs search error: {e}")
-
 
 def _format_label_releases(raw_releases: list, query: str) -> list:
     items = []
@@ -571,7 +526,6 @@ def _format_label_releases(raw_releases: list, query: str) -> list:
         })
     items.sort(key=lambda x: (int(x["year"]) if x["year"].isdigit() else 9999, -_score_release(x, query)))
     return _dedupe_results(items)
-
 
 @api.get("/discogs/series/{release_id}")
 def search_discogs_series(release_id: int, page: int = 1):
@@ -605,7 +559,6 @@ def search_discogs_series(release_id: int, page: int = 1):
     except Exception as e:
         raise HTTPException(502, f"Discogs series error: {e}")
 
-
 @api.get("/discogs/master/{master_id}")
 def resolve_discogs_master(master_id: int):
     token = _config().get("discogs_token", "")
@@ -620,7 +573,6 @@ def resolve_discogs_master(master_id: int):
     except Exception as e:
         raise HTTPException(502, f"Discogs master error: {e}")
 
-
 @api.post("/playlists/{name}/import-releases")
 def import_releases(name: str, body: dict):
     release_ids = body.get("release_ids", [])
@@ -629,7 +581,6 @@ def import_releases(name: str, body: dict):
     spreadsheet = _open_playlist(name)
     token = _config().get("discogs_token", "")
     return _background(lambda: sheets.import_releases(spreadsheet, release_ids, token), "Import finished.")
-
 
 @api.patch("/playlists/{name}/tracks")
 def update_tracks(name: str, body: dict):
@@ -652,13 +603,11 @@ def update_tracks(name: str, body: dict):
     except Exception as e:
         raise HTTPException(400, str(e))
 
-
 # -- libreria --
 @api.get("/library")
 def get_library():
     music_dir = _config().get("music_dir", str(bootstrap.DEFAULT_MUSIC_DIR))
     return library.scan_library(music_dir)
-
 
 @api.post("/library/play")
 def play_library_track(body: dict):
@@ -674,7 +623,6 @@ def play_library_track(body: dict):
     except OSError as e:
         raise HTTPException(500, f"Could not open player: {e}")
     return {"status": "playing"}
-
 
 # resuelve (playlist_name, spreadsheet_id) desde _ids en memoria o cache en disco
 def _resolve_playlist_for_album(album_name: str, explicit_playlist: str = "") -> tuple[str, str]:
@@ -697,7 +645,6 @@ def _resolve_playlist_for_album(album_name: str, explicit_playlist: str = "") ->
                 best_name = pname
                 best_id = pid
     return best_name, best_id
-
 
 # devuelve la ficha completa de un album de la libreria local
 @api.get("/library/album")
@@ -728,7 +675,6 @@ def get_library_album(name: str, artist: str = "", playlist: str = ""):
     info["has_back_cover"] = bool(back_url)
     return info
 
-
 # devuelve la portada cacheada de un album de la libreria
 @api.get("/library/album/cover")
 def get_library_album_cover(name: str):
@@ -737,7 +683,6 @@ def get_library_album_cover(name: str):
         raise HTTPException(404, "Album has no cover")
     return Response(content=sheets.fetch_image(url), media_type="image/jpeg")
 
-
 # devuelve la contraportada cacheada de un album de la libreria
 @api.get("/library/album/back-cover")
 def get_library_album_back_cover(name: str):
@@ -745,3 +690,46 @@ def get_library_album_back_cover(name: str):
     if not url:
         raise HTTPException(404, "Album has no back cover")
     return Response(content=sheets.fetch_image(url), media_type="image/jpeg")
+
+# devuelve la ficha de un artista en Discogs y cachea su foto
+@api.get("/library/artist")
+def get_library_artist(name: str):
+    if not name.strip():
+        raise HTTPException(400, "Artist name is required.")
+    token = _config().get("discogs_token", "")
+    try:
+        info = library.get_artist_info(name.strip(), token=token)
+    except Exception as e:
+        raise HTTPException(502, f"Discogs error: {e}")
+
+    key = name.strip().lower()
+    photo_url = info.pop("photo_url", "")
+    if photo_url:
+        _artist_photos[key] = photo_url
+    info["has_photo"] = bool(photo_url)
+    return info
+
+# devuelve la foto cacheada de un artista de la libreria
+@api.get("/library/artist/photo")
+def get_library_artist_photo(name: str):
+    url = _artist_photos.get(name.strip().lower())
+    if not url:
+        raise HTTPException(404, "Artist has no photo")
+    return Response(content=sheets.fetch_image(url), media_type="image/jpeg")
+
+# devuelve un lanzamiento propio aleatorio del artista desde Discogs
+@api.get("/library/artist/recommend")
+def get_library_artist_recommend(name: str, artist_id: int | None = None, exclude: str = ""):
+    if not name.strip():
+        raise HTTPException(400, "Artist name is required.")
+    token = _config().get("discogs_token", "")
+    exclude_ids = [int(x) for x in exclude.split(",") if x.strip().isdigit()]
+    try:
+        return library.recommend_artist_release(
+            name.strip(),
+            artist_id=artist_id,
+            exclude_ids=exclude_ids,
+            token=token,
+        )
+    except Exception as e:
+        raise HTTPException(502, f"Discogs error: {e}")

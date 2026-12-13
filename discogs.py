@@ -34,6 +34,12 @@ def release(release_id, token=''):
 def master(master_id, token=''):
     return _get(f'/masters/{master_id}', token)
 
+def artist(artist_id, token=''):
+    return _get(f'/artists/{artist_id}', token)
+
+def artist_releases(artist_id, token='', per_page=100, page=1, sort='year', sort_order='asc'):
+    return _get(f'/artists/{artist_id}/releases?per_page={per_page}&page={page}&sort={sort}&sort_order={sort_order}', token)
+
 def label_releases(label_id, token='', per_page=50, page=1):
     return _get(f'/labels/{label_id}/releases?per_page={per_page}&page={page}', token)
 

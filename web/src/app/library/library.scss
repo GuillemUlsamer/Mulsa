@@ -693,3 +693,165 @@ mark.hl {
     font-weight: 600;
   }
 }
+
+/* Ficha compacta de artista */
+.artist-hero {
+  display: flex;
+  align-items: flex-start;
+  gap: 20px;
+  padding: 14px 20px;
+  background: #f8f9fb;
+  border-bottom: 1px solid #c5cad3;
+  flex-shrink: 0;
+}
+
+.artist-photo-box {
+  width: 128px;
+  height: 128px;
+  flex-shrink: 0;
+  overflow: hidden;
+  background: #e3e5e8;
+  border: 1px solid #c5cad3;
+  box-shadow: 0 3px 10px rgba(20, 24, 32, 0.12);
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  .no-photo {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: linear-gradient(145deg, #eceff4, #dde2ea);
+    color: #4b5563;
+    font-size: 32px;
+    font-weight: 700;
+    letter-spacing: 1px;
+  }
+}
+
+.artist-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.art-left {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.art-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.art-realname {
+  font-size: 13px;
+  color: #5b6472;
+}
+
+.art-profile {
+  margin: 2px 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #374151;
+  max-width: 720px;
+}
+
+.art-tags {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 100%;
+}
+
+.art-discover-row {
+  margin-top: 6px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.art-discover-btn {
+  padding: 4px 10px;
+  border: 1px solid #0078d7;
+  background: #e5f1fb;
+  color: #005a9e;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  outline: none;
+
+  &:hover:not(:disabled) {
+    background: #cce8ff;
+  }
+
+  &:disabled {
+    opacity: 0.65;
+    cursor: default;
+  }
+}
+
+.art-rec-empty {
+  font-size: 11.5px;
+  color: #5b6472;
+}
+
+.art-rec-card {
+  margin-top: 4px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 8px;
+  background: #ffffff;
+  border: 1px solid #c5cad3;
+  max-width: 520px;
+
+  .rec-thumb {
+    width: 38px;
+    height: 38px;
+    object-fit: cover;
+    border: 1px solid #d8dde6;
+    flex-shrink: 0;
+  }
+
+  .rec-info {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    flex: 1;
+  }
+
+  .rec-title {
+    font-size: 12px;
+    font-weight: 600;
+    color: #16181d;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .rec-sub {
+    font-size: 11px;
+    color: #5b6472;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
