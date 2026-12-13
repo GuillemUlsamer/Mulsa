@@ -227,7 +227,12 @@ export class Api {
         return this.http.post(`${this.base}/playlists/${encodeURIComponent(name)}/import-release`, { volume, release_id });
     }
     openUrl(url: string) {
-        return this.http.post(`${this.base}/open-url`, { url });
+        const full = !url
+            ? ''
+            : url.startsWith('http://') || url.startsWith('https://')
+                ? url
+                : `https://www.discogs.com${url.startsWith('/') ? '' : '/'}${url}`;
+        return this.http.post('/api/open-url', { url: full });
     }
     openPicker(origin: string, mode?: 'folder') {
         return this.http.post(`${this.base}/picker/open`, mode ? { origin, mode } : { origin });

@@ -113,7 +113,7 @@
 
             <div class="am-right">
               @if (albumData()?.discogs_url; as url) {
-                <button type="button" class="am-discogs-btn" (click)="api.openUrl(url)">Discogs &nearr;</button>
+                <button type="button" class="am-discogs-btn" (click)="api.openUrl(url).subscribe()">Discogs &nearr;</button>
               }
 
               <div class="am-local">
@@ -210,7 +210,7 @@
               <div
                 class="art-rec-showcase"
                 [class.clickable]="!!rec.discogs_url"
-                (click)="rec.discogs_url && api.openUrl(rec.discogs_url)"
+                (click)="rec.discogs_url && api.openUrl(rec.discogs_url).subscribe()"
                 [title]="rec.discogs_url ? 'Open release on Discogs' : ''"
               >
                 <div class="rec-cover-wrap">
@@ -242,7 +242,7 @@
           <div class="art-third art-actions-third">
             <div class="art-top-right">
               @if (artistData()?.discogs_url; as url) {
-                <button type="button" class="am-discogs-btn" (click)="api.openUrl(url)">Discogs &nearr;</button>
+                <button type="button" class="am-discogs-btn" (click)="api.openUrl(url).subscribe()">Discogs &nearr;</button>
               }
             </div>
 

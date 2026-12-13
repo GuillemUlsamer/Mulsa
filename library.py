@@ -166,6 +166,17 @@ def _save_album_cache(cache: dict) -> None:
 def _clean_discogs_name(name: str) -> str:
     return re.sub(r"\s*\(\d+\)$", "", (name or "")).strip()
 
+# convierte rutas relativas de Discogs en URLs completas y usa el ID como respaldo
+def _full_discogs_url(uri: str, kind: str, item_id) -> str:
+    u = (uri or "").strip()
+    if u.startswith("http://") or u.startswith("https://"):
+        return u
+    if u.startswith("/"):
+        return f"https://www.discogs.com{u}"
+    if item_id:
+        return f"https://www.discogs.com/{kind}/{item_id}"
+    return ""
+
 # obtiene la ficha de un album combinando Google Sheets y Discogs
 def get_album_info(
     album: str,
@@ -177,8 +188,11 @@ def get_album_info(
 ) -> dict:
     key = f"v11::{spreadsheet_id}::{playlist_name.strip().lower()}::{album.strip().lower()}::{artist.strip().lower()}"
     cache = _load_album_cache()
+
     if key in cache and cache[key].get("found"):
-        return cache[key]
+        cached_info = dict(cache[key])
+        cached_info["discogs_url"] = _full_discogs_url(cached_info.get("discogs_url", ""), "release", cached_info.get("id"))
+        return cached_info
 
     sheet_hit = None
     try:
@@ -276,7 +290,7 @@ def get_album_info(
         "total_tracks": total_tracks,
         "cover_url": cover_url,
         "back_cover_url": back_url,
-        "discogs_url": rel.get("uri") or "",
+        "discogs_url": _full_discogs_url(rel.get("uri") or "", "release", rel.get("id") or release_id),
     }
     if info["found"]:
         cache[key] = info
@@ -512,6 +526,7 @@ def get_artist_info(name: str, artist_id: int | None = None, local_tracks: list[
     cache = _load_artist_cache()
     if key in cache and cache[key].get("found"):
         info = dict(cache[key])
+        info["discogs_url"] = _full_discogs_url(info.get("discogs_url", ""), "artist", info.get("id"))
         info["unified_names"] = _register_artist_identity(info, clean_name)
         return info
 
@@ -554,7 +569,7 @@ def get_artist_info(name: str, artist_id: int | None = None, local_tracks: list[
         "aliases": aliases[:16],
         "groups": list(dict.fromkeys(groups))[:8],
         "photo_url": photo_url,
-        "discogs_url": art.get("uri") or "",
+        "discogs_url": _full_discogs_url(art.get("uri") or "", "artist", art.get("id")),
     }
     if info["found"]:
         info["unified_names"] = _register_artist_identity(info, clean_name)
@@ -639,7 +654,11 @@ def recommend_artist_release(name: str, artist_id: int | None = None, exclude_id
         or (images[0].get("uri") or images[0].get("uri150") if images else "")
         or (pick.get("thumb") or "")
     )
-    discogs_url = detail.get("uri") or (f"https://www.discogs.com/{'master' if is_master else 'release'}/{item_id}" if item_id else "")
+    discogs_url = _full_discogs_url(
+        detail.get("uri") or "",
+        "master" if is_master else "release",
+        item_id,
+    )
 
     return {
         "found": True,
