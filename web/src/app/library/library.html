@@ -18,7 +18,12 @@
         Sync aliases
       }
     </button>
-    <button class="btn" (click)="load()" [disabled]="loading()">Refresh</button>
+    <button class="btn" (click)="load()" [disabled]="loading()">
+      <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M13.5 8a5.5 5.5 0 1 1-1.3-3.6" /><polyline points="13.5 2.5 13.5 5.5 10.5 5.5" />
+      </svg>
+      <span>Refresh</span>
+    </button>
   </ng-container>
 
   <div class="explorer">
@@ -28,13 +33,19 @@
         <button type="button" class="crumb root" (click)="clearAllFilters()">All Music</button>
         @if (activeFilter(); as f) {
           <span class="sep">&rsaquo;</span>
-          <button type="button" class="crumb active" (click)="activeFilter.set(null)" title="Remove filter">
-            {{ f.type === 'artist' ? 'Artist' : f.type === 'album' ? 'Album' : f.type === 'series' ? 'Series' : 'Genre' }}: {{ f.value }} &times;
-          </button>
+          <span class="chip-active">
+            <span class="chip-label">
+              {{ f.type === 'artist' ? 'Artist' : f.type === 'album' ? 'Album' : f.type === 'series' ? 'Series' : 'Genre' }}: {{ f.value }}
+            </span>
+            <button type="button" class="chip-close" (click)="activeFilter.set(null)" title="Remove filter" aria-label="Remove filter">&times;</button>
+          </span>
         }
       </div>
 
       <div class="search-box">
+        <svg class="search-ico" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+          <circle cx="7" cy="7" r="4.5" /><line x1="10.5" y1="10.5" x2="14" y2="14" />
+        </svg>
         <input
           type="text"
           [value]="query()"
@@ -47,10 +58,10 @@
       </div>
     </div>
 
-    <!-- Ficha compacta de álbum cuando se filtra por Album -->
+    <!-- Ficha compacta de album cuando se filtra por Album -->
     @if (activeFilter(); as f) {
       @if (f.type === 'album') {
-        <div class="album-hero">
+        <div class="album-hero blue-halftone">
           <app-cd-case
             [title]="f.value"
             [coverUrl]="albumData()?.has_cover ? api.albumCoverUrl(f.value) : null"
@@ -113,7 +124,7 @@
 
             <div class="am-right">
               @if (albumData()?.discogs_url; as url) {
-                <button type="button" class="am-discogs-btn" (click)="api.openUrl(url).subscribe()">Discogs &nearr;</button>
+                <button type="button" class="btn btn-sm" (click)="api.openUrl(url).subscribe()">Discogs &nearr;</button>
               }
 
               <div class="am-local">
@@ -127,9 +138,9 @@
         </div>
       }
 
-      <!-- Ficha compacta de artista en 3 secciones ajustadas al contenido -->
+      <!-- Ficha compacta de artista en 3 secciones -->
       @if (f.type === 'artist') {
-        <div class="artist-hero">
+        <div class="artist-hero blue-halftone">
           <div class="art-third art-bio-third">
             <div class="artist-photo-box">
               @if (artistData()?.has_photo && !artistPhotoFailed()) {
@@ -185,64 +196,66 @@
           </div>
 
           <div class="art-third art-discover-third">
-            <div class="art-discover-controls">
-              <button
-                type="button"
-                class="art-discover-btn"
-                (click)="discoverArtistMusic(f.value)"
-                [disabled]="artistRecLoading()"
-                title="Pick a random solo release by this artist on Discogs"
-              >
-                @if (artistRecLoading()) {
-                  Picking random…
-                } @else if (artistRec()) {
-                  Another random release
-                } @else {
-                  Discover random release
-                }
-              </button>
-              @if (artistRecEmpty()) {
-                <span class="art-rec-empty">No more solo releases found.</span>
-              }
-            </div>
-
-            @if (artistRec(); as rec) {
-              <div
-                class="art-rec-showcase"
-                [class.clickable]="!!rec.discogs_url"
-                (click)="rec.discogs_url && api.openUrl(rec.discogs_url).subscribe()"
-                [title]="rec.discogs_url ? 'Open release on Discogs' : ''"
-              >
-                <div class="rec-cover-wrap">
-                  @if (rec.has_cover && rec.id) {
-                    <img [src]="api.artistRecCoverUrl(rec.id)" [alt]="rec.title || ''" />
+            <div class="rec-card">
+              <div class="rec-card-head">
+                <span class="rec-card-label">Discover release</span>
+                <button
+                  type="button"
+                  class="art-discover-btn"
+                  (click)="discoverArtistMusic(f.value)"
+                  [disabled]="artistRecLoading()"
+                  title="Pick a random solo release by this artist on Discogs"
+                >
+                  @if (artistRecLoading()) {
+                    Picking random…
+                  } @else if (artistRec()) {
+                    Another random release
                   } @else {
-                    <div class="rec-no-cover">No cover</div>
+                    Discover random release
                   }
-                </div>
+                </button>
+              </div>
 
-                <div class="rec-caption">
-                  <div class="rec-title" [title]="rec.title || ''">{{ rec.title || 'Untitled release' }}</div>
-                  <div class="rec-details">
-                    @if (rec.total_tracks) {
-                      <span>{{ rec.total_tracks }} {{ rec.total_tracks === 1 ? 'track' : 'tracks' }}</span>
-                    }
-                    @if (rec.kind) {
-                      <span class="rec-kind">{{ rec.kind }}</span>
-                    }
-                    @if (rec.year) {
-                      <span>{{ rec.year }}</span>
+              @if (artistRecEmpty()) {
+                <div class="art-rec-empty">No more solo releases found.</div>
+              } @else if (artistRec(); as rec) {
+                <div
+                  class="art-rec-showcase"
+                  [class.clickable]="!!rec.discogs_url"
+                  (click)="rec.discogs_url && api.openUrl(rec.discogs_url).subscribe()"
+                  [title]="rec.discogs_url ? 'Open release on Discogs' : ''"
+                >
+                  <div class="rec-cover-wrap">
+                    @if (rec.has_cover && rec.id) {
+                      <img [src]="api.artistRecCoverUrl(rec.id)" [alt]="rec.title || ''" />
+                    } @else {
+                      <div class="rec-no-cover">No cover</div>
                     }
                   </div>
+
+                  <div class="rec-caption">
+                    <div class="rec-title" [title]="rec.title || ''">{{ rec.title || 'Untitled release' }}</div>
+                    <div class="rec-details">
+                      @if (rec.total_tracks) {
+                        <span>{{ rec.total_tracks }} {{ rec.total_tracks === 1 ? 'track' : 'tracks' }}</span>
+                      }
+                      @if (rec.kind) {
+                        <span class="rec-kind">{{ rec.kind }}</span>
+                      }
+                      @if (rec.year) {
+                        <span>{{ rec.year }}</span>
+                      }
+                    </div>
+                  </div>
                 </div>
-              </div>
-            }
+              }
+            </div>
           </div>
 
           <div class="art-third art-actions-third">
             <div class="art-top-right">
               @if (artistData()?.discogs_url; as url) {
-                <button type="button" class="am-discogs-btn" (click)="api.openUrl(url).subscribe()">Discogs &nearr;</button>
+                <button type="button" class="btn btn-sm" (click)="api.openUrl(url).subscribe()">Discogs &nearr;</button>
               }
             </div>
 
@@ -268,26 +281,26 @@
       }
     }
 
-    <!-- Tabla densa tipo Windows Explorer -->
+    <!-- Tabla de pistas -->
     <div class="grid-box">
       <div class="row head">
-        <button type="button" class="col" (click)="sort('name')">
+        <button type="button" class="col" [class.sorted]="sortBy() === 'name'" (click)="sort('name')">
           <span>Name</span>
           @if (sortBy() === 'name') { <span class="arrow">{{ sortDir() === 1 ? '▲' : '▼' }}</span> }
         </button>
-        <button type="button" class="col num" (click)="sort('duration')">
+        <button type="button" class="col num" [class.sorted]="sortBy() === 'duration'" (click)="sort('duration')">
           <span>Duration</span>
           @if (sortBy() === 'duration') { <span class="arrow">{{ sortDir() === 1 ? '▲' : '▼' }}</span> }
         </button>
-        <button type="button" class="col" (click)="sort('album')">
+        <button type="button" class="col" [class.sorted]="sortBy() === 'album'" (click)="sort('album')">
           <span>Album</span>
           @if (sortBy() === 'album') { <span class="arrow">{{ sortDir() === 1 ? '▲' : '▼' }}</span> }
         </button>
-        <button type="button" class="col num" (click)="sort('year')">
+        <button type="button" class="col num" [class.sorted]="sortBy() === 'year'" (click)="sort('year')">
           <span>Year</span>
           @if (sortBy() === 'year') { <span class="arrow">{{ sortDir() === 1 ? '▲' : '▼' }}</span> }
         </button>
-        <button type="button" class="col" (click)="sort('genre')">
+        <button type="button" class="col" [class.sorted]="sortBy() === 'genre'" (click)="sort('genre')">
           <span>Genre</span>
           @if (sortBy() === 'genre') { <span class="arrow">{{ sortDir() === 1 ? '▲' : '▼' }}</span> }
         </button>
@@ -313,6 +326,13 @@
               [title]="t.path"
             >
               <span class="cell name">
+                @if (playingPath() === t.path) {
+                  <svg class="play-eq" viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-label="Currently playing">
+                    <rect x="2" y="6" width="3" height="8" rx="0.5" />
+                    <rect x="6.5" y="2" width="3" height="12" rx="0.5" />
+                    <rect x="11" y="5" width="3" height="9" rx="0.5" />
+                  </svg>
+                }
                 @if (t.artist) {
                   <button
                     type="button"
@@ -332,7 +352,7 @@
                 @if (t.album) {
                   <button
                     type="button"
-                    class="filter-link"
+                    class="filter-link album-link"
                     [class.is-filtered]="activeFilter()?.type === 'album' && activeFilter()?.value === t.album"
                     (click)="toggleFilter('album', t.album, $event)"
                     title="Filter by album"
