@@ -1,18 +1,101 @@
-:host { display: flex; flex-direction: column; height: 100vh; box-sizing: border-box; overflow-x: hidden; }
-.top { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 24px 48px 16px; }
-h1 { margin: 0; font-size: clamp(20px, 2.4vw, 30px); font-weight: 600; line-height: 1.2; color: #1F242E; min-width: 0; overflow-wrap: anywhere; }
-.content { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 0 48px 24px; display: flex; flex-direction: column; }
-.content.shade { background: #F1F2F4; border-top: 1px solid #DBE0E6; }
-.content.divided { border-top: 1px solid #DBE0E6; }
-.lead { display: flex; align-items: center; gap: 16px; min-width: 0; flex: 1; }
-.lead ::ng-deep .btn, .actions ::ng-deep .btn { white-space: nowrap; flex-shrink: 0; }
-.logo { width: 36px; height: 36px; margin-right: -4px; flex: none; }
-.bottom { display: flex; justify-content: space-between; align-items: center; gap: 12px; height: 40px; padding: 0 48px; border-top: 1px solid #DBE0E6; }
-.actions { display: flex; gap: 8px; flex: none; }
+:host {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  box-sizing: border-box;
+  overflow: hidden;
+  background: var(--m-bg);
+}
+
+.top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 24px;
+  background-color: var(--m-surface-low);
+  border-bottom: 1px solid var(--m-outline-variant);
+  flex-shrink: 0;
+}
+
+h1 {
+  margin: 0;
+  font-family: var(--m-font-display);
+  font-size: clamp(22px, 2.2vw, 26px);
+  font-weight: 700;
+  line-height: 1.15;
+  color: var(--m-text);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.content {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 0 24px 20px;
+  display: flex;
+  flex-direction: column;
+  background: var(--m-surface-bright);
+}
+
+.content.shade {
+  background: var(--m-bg);
+}
+
+.content.divided {
+  padding: 0;
+}
+
+.lead {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+  flex: 1;
+}
+
+.lead ::ng-deep .btn,
+.actions ::ng-deep .btn {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.logo {
+  width: 34px;
+  height: 34px;
+  margin-right: -4px;
+  flex: none;
+  border-radius: var(--m-radius-sm);
+}
+
+.bottom {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  height: 36px;
+  padding: 0 24px;
+  background: var(--m-surface-low);
+  border-top: 1px solid var(--m-outline-variant);
+  flex-shrink: 0;
+
+  &:empty {
+    display: none;
+  }
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
 
 @media (max-width: 960px) {
-  .top { padding: 16px 20px 12px; gap: 12px; }
+  .top { padding: 10px 14px; gap: 10px; }
   .lead { gap: 10px; }
-  .content { padding: 0 20px 20px; }
-  .bottom { padding: 0 20px; }
+  .content { padding: 0 14px 14px; }
+  .bottom { padding: 0 14px; }
 }

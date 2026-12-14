@@ -1,8 +1,10 @@
 // Valores del diseno: design_handoff_mulsa_shelf/README.md
 :host {
-  --text: #1F242E; --muted: #5B6472; --border: #DBE0E6;
-  --wood-back: #E6D6C3; --wood-back-edge: #CDB89F;
-  --wood-top: #A67C58; --wood-front: #8B6243; --wood-front-hi: #B48C69; --wood-front-lo: #6B4A32;
+  --text: var(--m-text); --muted: var(--m-text-muted); --border: var(--m-outline-variant);
+  --wood-back: var(--m-shelf-back); --wood-back-edge: var(--m-outline-variant);
+  --wood-top: linear-gradient(to bottom, var(--m-shelf-top-a) 0%, var(--m-shelf-top-b) 100%);
+  --wood-front: linear-gradient(to bottom, var(--m-shelf-front-a) 0%, var(--m-shelf-front-b) 100%);
+  --wood-front-hi: var(--m-shelf-top-a); --wood-front-lo: var(--m-shelf-front-b);
   --cover: 176px; --depth: 7px; --pad: 40px;
   --ease: cubic-bezier(.2, .7, .2, 1);
   display: block; padding: 4px 24px 48px;
@@ -51,8 +53,9 @@
   z-index: 1; pointer-events: none; transition: all 180ms var(--ease);
 }
 .tag {
-  position: absolute; height: 50px; background: #F1F2F4; border: 1px solid var(--border); border-radius: 2px;
+  position: absolute; height: 50px; background: var(--m-tag-bg); border: 1px solid var(--border); border-radius: 2px;
   padding: 4px 7px; display: flex; flex-direction: column; justify-content: space-between; z-index: 2;
+  box-shadow: 0 2px 4px rgba(15, 25, 45, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.85);
 }
 .tag-name {
   font-size: 12px; font-weight: 700; line-height: 14px;

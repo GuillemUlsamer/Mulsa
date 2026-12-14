@@ -12,16 +12,141 @@
   unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
 
-body { margin: 0; font-family: 'Roboto Condensed', sans-serif; background: #F9F9FA; color: #1E1E1E; }
+// Paleta centralizada de Mulsa: edita estos valores para cambiar los colores de toda la app
+:root {
+  // Acentos principales
+  --m-blue: #1754BD;
+  --m-on-blue: #FFFFFF;
+  --m-blue-tint: #DCE9FD;
+  --m-on-blue-tint: #0F3885;
+
+  --m-amber: #F7941D;
+  --m-on-amber: #152238;
+  --m-amber-tint: #FFF0D6;
+  --m-on-amber-tint: #5C3400;
+
+  // Estados semanticos
+  --m-green: #1B8A3D;
+  --m-green-tint: #DCF5E4;
+  --m-on-green-tint: #0E4D21;
+
+  --m-red: #C92424;
+  --m-on-red: #FFFFFF;
+  --m-red-tint: #FDE2E2;
+  --m-on-red-tint: #8B1414;
+
+  // Superficies
+  --m-bg: #EDF3FB;
+  --m-surface-bright: #FFFFFF;
+  --m-surface-low: #E6EFFA;
+  --m-surface-container: #DCE7F7;
+  --m-surface-high: #D0DFF4;
+  --m-surface-highest: #C4D6F0;
+  --m-surface-dim: #D8E4F5;
+
+  // Texto y bordes
+  --m-text: #152238;
+  --m-text-muted: #44546E;
+  --m-text-faint: #566885;
+  --m-outline: #566885;
+  --m-outline-variant: #C7D6EB;
+  --m-halftone-dot: rgba(29, 99, 220, 0.08);
+
+  // Estanteria 3D y etiquetas
+  --m-shelf-back: #C9D8EE;
+  --m-shelf-top-a: #9EB2CE;
+  --m-shelf-top-b: #7F96B5;
+  --m-shelf-front-a: #5B7190;
+  --m-shelf-front-b: #435672;
+  --m-tag-bg: #EDF1F6;
+
+  // Tipografia y radios
+  --m-font-display: 'Roboto Condensed', sans-serif;
+  --m-font-body: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --m-radius-sm: 2px;
+  --m-radius: 4px;
+}
+
+body {
+  margin: 0;
+  font-family: var(--m-font-display);
+  background: var(--m-bg);
+  color: var(--m-text);
+  -webkit-font-smoothing: antialiased;
+}
+
+.blue-halftone {
+  background-image: radial-gradient(var(--m-halftone-dot) 1px, transparent 1px);
+  background-size: 8px 8px;
+}
 
 // Buttons
 .btn {
-  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-  height: 24px; padding: 0 8px; font: inherit; font-size: 14px; line-height: 1;
-  color: #1F242E; background: #fff; border: 1px solid #DBE0E6; border-radius: 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 12px;
+  font-family: var(--m-font-display);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.25px;
+  line-height: 1;
+  color: var(--m-text);
+  background: var(--m-surface-bright);
+  border: 1px solid var(--m-text);
+  border-radius: var(--m-radius-sm);
   cursor: pointer;
-  &:hover { background: #F1F3F5; }
-  &:disabled { opacity: .5; cursor: default; }
+  transition: background-color 100ms ease-out, border-color 100ms ease-out, color 100ms ease-out;
+
+  &:hover:not(:disabled) {
+    background: var(--m-blue-tint);
+    border-color: var(--m-blue);
+  }
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+
+  &.btn-sm {
+    height: 24px;
+    padding: 0 10px;
+    font-size: 12px;
+  }
 }
 
-.btn-primary { background: #1F242E; color: #fff; border-color: #1F242E; &:hover { background: #333a47; } }
+.btn-primary {
+  background: var(--m-blue);
+  color: var(--m-on-blue);
+  border-color: var(--m-blue);
+
+  &:hover:not(:disabled) {
+    background: var(--m-on-blue-tint);
+    border-color: var(--m-on-blue-tint);
+    color: var(--m-on-blue);
+  }
+}
+
+.btn-amber {
+  background: var(--m-amber);
+  color: var(--m-on-amber);
+  border-color: var(--m-text);
+
+  &:hover:not(:disabled) {
+    background: var(--m-amber-tint);
+    border-color: var(--m-amber);
+  }
+}
+
+.btn-danger {
+  background: var(--m-red);
+  color: var(--m-on-red);
+  border-color: var(--m-red);
+
+  &:hover:not(:disabled) {
+    background: var(--m-on-red-tint);
+    border-color: var(--m-on-red-tint);
+  }
+}
