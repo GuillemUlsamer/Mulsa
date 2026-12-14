@@ -1,19 +1,19 @@
 // Valores del diseno: design_handoff_mulsa_selected_record/README.md
 :host {
-  --text: #1F242E; --muted: #5B6472; --faint: #8A93A0; --border: #DBE0E6;
-  --case-top: #E8EAED; --case-side: #C3C7CC;
+  --text: var(--m-text); --muted: var(--m-text-muted); --faint: var(--m-text-faint); --border: var(--m-outline-variant);
+  --case-top: var(--m-surface-low); --case-side: var(--m-outline-variant);
   --big: 420px; --big-depth: 16px;
   --ease: cubic-bezier(.2, .7, .2, 1); --flip-ease: cubic-bezier(.45, .05, .25, 1);
   position: fixed; inset: 0; z-index: 50; display: block;
 }
 :host * { box-sizing: border-box; }
 
-.scrim { position: absolute; inset: 0; background: rgba(31, 36, 46, .40); backdrop-filter: blur(8px); }
+.scrim { position: absolute; inset: 0; background: rgba(21, 34, 56, .42); backdrop-filter: blur(8px); }
 .icon-btn {
-  position: absolute; padding: 0; border: 1px solid var(--border); background: #FFF; color: var(--text);
+  position: absolute; padding: 0; border: 1px solid var(--m-text); background: var(--m-surface-bright); color: var(--text);
   border-radius: 2px; cursor: pointer; display: flex; align-items: center; justify-content: center; line-height: 1;
   font-family: inherit; z-index: 2;
-  &:hover { background: #F0F2F5; }
+  &:hover { background: var(--m-blue-tint); border-color: var(--m-blue); }
 }
 .close { top: 20px; right: 24px; width: 32px; height: 32px; font-size: 22px; }
 .arrow { top: 50%; margin-top: -20px; width: 40px; height: 40px; font-size: 28px; padding-bottom: 3px; }
@@ -26,9 +26,9 @@
 // girar: flecha circular bajo el disco; cuando esta del reves, la flecha tambien
 .flip-btn {
   position: absolute; left: 50%; bottom: -64px; width: 44px; height: 32px; margin-left: -22px; padding: 0;
-  border: 1px solid var(--border); background: #FFF; color: var(--text); border-radius: 2px; cursor: pointer;
+  border: 1px solid var(--m-text); background: var(--m-surface-bright); color: var(--text); border-radius: 2px; cursor: pointer;
   display: flex; align-items: center; justify-content: center; transition: transform 600ms var(--flip-ease);
-  &:hover { background: #F0F2F5; }
+  &:hover { background: var(--m-blue-tint); border-color: var(--m-blue); }
   &.is-flipped { transform: scaleX(-1); }
 }
 .floor-shadow { position: absolute; left: 36px; right: 36px; bottom: -34px; height: 40px; background: rgba(20, 24, 32, .50); filter: blur(22px); border-radius: 50%; }
@@ -75,8 +75,8 @@
 .tl-gap { height: 8px; }
 
 .panel {
-  width: 320px; flex: none; pointer-events: auto; background: #FFF; border: 1px solid var(--border); border-radius: 2px;
-  padding: 24px; display: flex; flex-direction: column; box-shadow: 0 12px 32px rgba(20, 24, 32, .18); color: var(--text);
+  width: 320px; flex: none; pointer-events: auto; background: var(--m-surface-bright); border: 1px solid var(--m-text); border-radius: 2px;
+  padding: 24px; display: flex; flex-direction: column; box-shadow: 0 12px 32px rgba(21, 34, 56, .20); color: var(--text);
 }
 .p-name { font-size: 32px; font-weight: 700; line-height: 34px; text-wrap: balance; }
 .p-sub { font-size: 16px; color: var(--muted); margin-top: 6px; }
@@ -86,8 +86,8 @@
 .p-row:first-child { border-bottom: 1px solid var(--border); }
 .p-label { font-size: 13px; color: var(--muted); white-space: nowrap; }
 .p-val { font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; }
-.p-bar { height: 4px; background: #E6E9ED; border-radius: 2px; overflow: hidden; }
-.p-bar > div { height: 100%; background: var(--text); }
+.p-bar { height: 5px; background: var(--m-surface-container); border-radius: 2px; overflow: hidden; }
+.p-bar > div { height: 100%; background: var(--m-blue); }
 .p-actions { margin-top: 24px; display: flex; gap: 6px; }
 .p-actions .btn { min-width: 72px; padding: 0 14px; }
 
