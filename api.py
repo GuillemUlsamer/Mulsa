@@ -4,6 +4,7 @@ import re
 import threading
 import sys
 import webbrowser
+import os
 
 from fastapi import FastAPI, HTTPException, Body
 from fastapi.staticfiles import StaticFiles
@@ -18,9 +19,11 @@ import sheets
 import discogs
 import webview
 import gspread
+import library
 
 api = FastAPI(title="Mulsa")
 _covers = {}  # diccionario de portadas de playlists, para que no se pidan cada vez
+_rec_covers = {}
 _backs = {}   # contraportadas, rellenado al pedir la ficha de una playlist
 _ids = {}     # nombre -> id de Google, para no listar Drive en cada peticion de cabecera
 
@@ -33,12 +36,15 @@ app.mount("/", StaticFiles(directory=WEB_DIR, html=True), name="web")
 
 window = None  # se setea desde main.py
 
+_album_covers = {}
+_album_backs = {}
+_artist_photos = {}
+
 # ---------- eventos (SSE) ----------
-# Cada navegador conectado a /events tiene su propia cola. El handler de log.py mete
-# cada evento en todas las colas; el endpoint /events saca de la suya y lo escribe.
 _clients = []
 _clients_lock = threading.Lock()
 
+# envia cada evento de log a todos los clientes SSE conectados
 def _log_handler(kind, song_id, text, tag):
     event = {"kind": kind, "song_id": song_id, "text": text, "tag": tag}
     with _clients_lock:
@@ -48,14 +54,13 @@ def _log_handler(kind, song_id, text, tag):
 log.set_handler(_log_handler)
 log.open_file(bootstrap.APP_DIR / 'mulsa.log')
 
+# stream SSE para enviar eventos en vivo al frontend
 @api.get("/events")
 def events():
     q = queue.Queue()
     with _clients_lock:
         _clients.append(q)
 
-    # Un generador: cada "yield" es un trozo de la respuesta. La peticion no termina
-    # hasta que el cliente cierra; mientras, bloquea en q.get() esperando eventos.
     def stream():
         try:
             while True:
@@ -72,13 +77,13 @@ def events():
     return StreamingResponse(stream(), media_type="text/event-stream")
 
 # ---------- playlists ----------
-# Ejemplo completo: de aqui copias el patron para el resto.
-# with_images=False porque la imagen va por su propio endpoint (abajo); asi la lista
-# responde rapido y Angular pide cada portada por separado con <img src=...>.
+# lista todas las playlists disponibles y cachea sus IDs
 @api.get("/playlists")
 def playlists(details: bool = True):
     result = sheets.list_playlists(with_images=False, details=details)
-    _ids.update({p["title"]: p["id"] for p in result if p["id"]})
+    new_ids = {p["title"]: p["id"] for p in result if p["id"]}
+    _ids.update(new_ids)
+    sheets.save_cached_playlist_ids(new_ids)
     if details:
         _covers.update({p["title"]: p["image_url"] for p in result})
     return [{"name": p["title"], "cover_url": p["image_url"], "year": p["year"], "volumes": p["volumes"], "source": p["source"]} for p in result]
@@ -102,7 +107,7 @@ def playlist_cover(name: str):
         raise HTTPException(404, "playlist has no cover")
     return Response(content=sheets.fetch_image(url), media_type="image/jpeg")
 
-# Ficha de una playlist (disco seleccionado): temas, contadores y contraportada.
+# ficha de una playlist (disco seleccionado): temas, contadores y contraportada
 @api.get("/playlists/{name}/info")
 def playlist_info(name: str):
     path = sheets.xlsx_path(name)
@@ -166,20 +171,18 @@ def full_log():
     return Response(content=log.summary_text() + "\n\n----- detailed -----\n" + detailed, media_type="text/plain")
 
 # ---------- settings ----------
-# get de los settings
 @api.get("/settings")
 def get_settings():
     configured = bootstrap.is_configured()
     if bootstrap.CONFIG_FILE.exists():
-        config = bootstrap.load_config() 
+        config = bootstrap.load_config()
     else:
         config = {}
-        
+
     soulseek_username = config.get("soulseek_username", "")
     music_dir = config.get("music_dir", str(bootstrap.DEFAULT_MUSIC_DIR))
     share_dir = config.get("share_dir", "")
     listen_port = config.get("listen_port", bootstrap.LISTEN_PORT)
-    # discogs_token = config.get("discogs_token", "")
     credentials_file = str(bootstrap.CREDENTIALS_FILE)
     drive_folder = config.get("drive_folder_name", "")
     return {
@@ -190,7 +193,6 @@ def get_settings():
         "listen_port": listen_port,
         "credentials_file": credentials_file,
         "drive_folder": drive_folder
-        # "discogs_token": discogs_token
     }
 
 @api.get("/auth/google")
@@ -202,7 +204,6 @@ def google_picker():
     creds = gauth.load_credentials()
     return {"token": creds.token if creds else None, "api_key": gauth.PICKER_API_KEY, "app_id": gauth.PROJECT_NUMBER}
 
-# El selector de Google se abre en el navegador del sistema (ver web/public/picker.html).
 @api.post("/picker/open")
 def picker_open(body: dict):
     suffix = "?mode=folder" if body.get("mode") == "folder" else ""
@@ -219,7 +220,6 @@ def clear_drive_folder():
             json.dump(config, f, indent=2)
     return {"status": "ok"}
 
-# Un enlace normal navegaria la ventana de Mulsa fuera de la app: las hojas se abren en el navegador.
 @api.post("/open-url")
 def open_url(body: dict):
     url = body.get("url", "")
@@ -228,9 +228,6 @@ def open_url(body: dict):
     webbrowser.open(url)
     return {"status": "opened"}
 
-# Recibe lo elegido en el selector. Las hojas quedan autorizadas en Google al elegirlas.
-# Una carpeta no da acceso a su contenido (limite de drive.file): solo se guarda como destino
-# donde Mulsa creara las playlists nuevas.
 @api.post("/playlists/google")
 def add_google_playlists(body: dict):
     files = body.get("files", [])
@@ -266,17 +263,14 @@ def google_logout():
     gauth.logout()
     return {"status": "ok"}
 
-# post de los settings
 @api.post("/settings")
 def save_settings(body: dict):
-    # saco los datos del body
     user = body.get("soulseek_username", "").strip()
     pwd = body.get("soulseek_password", "")
     music = body.get("music_dir", "").strip()
     share = body.get("share_dir", "").strip() or None
     port = str(body.get("listen_port", bootstrap.LISTEN_PORT)).strip()
     creds = body.get("credentials_file", str(bootstrap.CREDENTIALS_FILE)).strip()
-    # discogs_token = body.get("discogs_token", "").strip()
 
     if not pwd:
         pwd = bootstrap.read_soulseek_password() or ""
@@ -290,8 +284,9 @@ def save_settings(body: dict):
             raise ValueError()
     except ValueError:
         raise HTTPException(400, "The listen port must be a number between 1 and 65535")
+
     def work():
-        try: 
+        try:
             bootstrap.run_setup(
                 username=user,
                 password=pwd,
@@ -300,7 +295,6 @@ def save_settings(body: dict):
                 credentials_file=creds or None,
                 progress=log.line,
                 listen_port=port_num,
-                # discogs_token=discogs_token,
             )
         except Exception as e:
             log.line(f"Error during setup: {e}", "error")
@@ -344,7 +338,6 @@ def _open_playlist(name):
     except gspread.exceptions.SpreadsheetNotFound:
         raise HTTPException(404, f"Playlist '{name}' not found in Google.")
 
-# Los imports hablan con Discogs y Google durante un rato: van en hilo y avisan por el log.
 def _background(fn, done_msg):
     def work():
         try:
@@ -590,7 +583,6 @@ def import_releases(name: str, body: dict):
     token = _config().get("discogs_token", "")
     return _background(lambda: sheets.import_releases(spreadsheet, release_ids, token), "Import finished.")
 
-# para marcar canciones desde el runner
 @api.patch("/playlists/{name}/tracks")
 def update_tracks(name: str, body: dict):
     raw_edits = body.get("edits", [])
@@ -611,3 +603,175 @@ def update_tracks(name: str, body: dict):
         raise HTTPException(404, f"Playlist '{name}' not found.")
     except Exception as e:
         raise HTTPException(400, str(e))
+
+# -- libreria --
+@api.get("/library")
+def get_library():
+    music_dir = _config().get("music_dir", str(bootstrap.DEFAULT_MUSIC_DIR))
+    return library.scan_library(music_dir)
+
+@api.post("/library/play")
+def play_library_track(body: dict):
+    raw_path = (body or {}).get("path", "").strip()
+    if not raw_path:
+        raise HTTPException(400, "Track path is required.")
+    music_root = Path(_config().get("music_dir", str(bootstrap.DEFAULT_MUSIC_DIR))).resolve()
+    track_path = Path(raw_path).resolve()
+    if not track_path.is_relative_to(music_root) or not track_path.is_file():
+        raise HTTPException(404, "Track not found.")
+    try:
+        os.startfile(track_path)
+    except OSError as e:
+        raise HTTPException(500, f"Could not open player: {e}")
+    return {"status": "playing"}
+
+# resuelve (playlist_name, spreadsheet_id) desde _ids en memoria o cache en disco
+def _resolve_playlist_for_album(album_name: str, explicit_playlist: str = "") -> tuple[str, str]:
+    if not _ids:
+        _ids.update(sheets.get_cached_playlist_ids())
+    if explicit_playlist:
+        sid = _ids.get(explicit_playlist, "")
+        if not sid:
+            low = explicit_playlist.lower()
+            sid = next((v for k, v in _ids.items() if k.lower() == low), "")
+        return explicit_playlist, sid
+
+    alb_low = album_name.strip().lower()
+    best_name = ""
+    best_id = ""
+    for pname, pid in _ids.items():
+        plow = pname.strip().lower()
+        if plow and (alb_low == plow or alb_low.startswith(plow + " ") or alb_low.startswith(plow + " -") or alb_low.startswith(plow + ":")):
+            if len(pname) > len(best_name):
+                best_name = pname
+                best_id = pid
+    return best_name, best_id
+
+# devuelve la ficha completa de un album de la libreria local
+@api.get("/library/album")
+def get_library_album(name: str, artist: str = "", playlist: str = ""):
+    if not name.strip():
+        raise HTTPException(400, "Album name is required.")
+    token = _config().get("discogs_token", "")
+    pname, sid = _resolve_playlist_for_album(name.strip(), playlist.strip())
+    try:
+        info = library.get_album_info(
+            name.strip(),
+            artist.strip(),
+            token=token,
+            playlist_name=pname,
+            spreadsheet_id=sid,
+        )
+    except Exception as e:
+        raise HTTPException(502, f"Discogs error: {e}")
+
+    key = name.strip()
+    cover_url = info.pop("cover_url", "")
+    back_url = info.pop("back_cover_url", "")
+    if cover_url:
+        _album_covers[key] = cover_url
+    if back_url:
+        _album_backs[key] = back_url
+    info["has_cover"] = bool(cover_url)
+    info["has_back_cover"] = bool(back_url)
+    return info
+
+# devuelve la portada cacheada de un album de la libreria
+@api.get("/library/album/cover")
+def get_library_album_cover(name: str):
+    url = _album_covers.get(name.strip())
+    if not url:
+        raise HTTPException(404, "Album has no cover")
+    return Response(content=sheets.fetch_image(url), media_type="image/jpeg")
+
+# devuelve la contraportada cacheada de un album de la libreria
+@api.get("/library/album/back-cover")
+def get_library_album_back_cover(name: str):
+    url = _album_backs.get(name.strip())
+    if not url:
+        raise HTTPException(404, "Album has no back cover")
+    return Response(content=sheets.fetch_image(url), media_type="image/jpeg")
+
+# devuelve la ficha de un artista en Discogs y cachea su foto
+@api.get("/library/artist")
+def get_library_artist(name: str, artist_id: int | None = None):
+    if not name.strip():
+        raise HTTPException(400, "Artist name is required.")
+    token = _config().get("discogs_token", "")
+    music_dir = _config().get("music_dir", str(bootstrap.DEFAULT_MUSIC_DIR))
+    low = name.strip().lower()
+    local_tracks = [t for t in library.scan_library(music_dir) if (t.get("artist") or "").strip().lower() == low]
+    try:
+        info = library.get_artist_info(
+            name.strip(),
+            artist_id=artist_id,
+            local_tracks=local_tracks,
+            token=token,
+        )
+    except Exception as e:
+        raise HTTPException(502, f"Discogs error: {e}")
+
+    photo_url = info.pop("photo_url", "")
+    if photo_url:
+        _artist_photos[low] = photo_url
+        if info.get("name"):
+            _artist_photos[info["name"].strip().lower()] = photo_url
+    info["has_photo"] = bool(photo_url)
+    return info
+
+# devuelve el mapa de identidades unificadas de artistas y aliases
+@api.get("/library/artist-identities")
+def get_library_artist_identities():
+    return library.get_artist_identities()
+
+# inicia la sincronizacion en segundo plano de aliases de artistas locales
+@api.post("/library/artist-identities/sync")
+def sync_library_artist_identities():
+    token = _config().get("discogs_token", "")
+    music_dir = _config().get("music_dir", str(bootstrap.DEFAULT_MUSIC_DIR))
+    return library.start_alias_sync(music_dir, token=token)
+
+# devuelve el progreso actual de la sincronizacion de aliases
+@api.get("/library/artist-identities/sync")
+def get_library_artist_identities_sync():
+    return library.get_alias_sync_status()
+
+# devuelve la foto cacheada de un artista de la libreria
+@api.get("/library/artist/photo")
+def get_library_artist_photo(name: str):
+    url = _artist_photos.get(name.strip().lower())
+    if not url:
+        raise HTTPException(404, "Artist has no photo")
+    return Response(content=sheets.fetch_image(url), media_type="image/jpeg")
+
+# devuelve un lanzamiento propio aleatorio del artista desde Discogs
+@api.get("/library/artist/recommend")
+def get_library_artist_recommend(name: str, artist_id: int | None = None, exclude: str = ""):
+    if not name.strip():
+        raise HTTPException(400, "Artist name is required.")
+    token = _config().get("discogs_token", "")
+    exclude_ids = [int(x) for x in exclude.split(",") if x.strip().isdigit()]
+    try:
+        rec = library.recommend_artist_release(
+            name.strip(),
+            artist_id=artist_id,
+            exclude_ids=exclude_ids,
+            token=token,
+        )
+    except Exception as e:
+        raise HTTPException(502, f"Discogs error: {e}")
+
+    cover_url = rec.pop("cover_url", "")
+    rid = rec.get("id")
+    if cover_url and rid:
+        _rec_covers[str(rid)] = cover_url
+    rec["has_cover"] = bool(cover_url and rid)
+    return rec
+
+# devuelve la portada cacheada de un lanzamiento recomendado
+@api.get("/library/artist/rec-cover")
+def get_library_artist_rec_cover(id: int):
+    url = _rec_covers.get(str(id))
+    if not url:
+        raise HTTPException(404, "Recommendation has no cover")
+    return Response(content=sheets.fetch_image(url), media_type="image/jpeg")

@@ -9,8 +9,9 @@
       </div>
     }
   </div>
+  <button actions class="btn" (click)="api.go(['/library'])">Library</button>
   <button actions class="btn" (click)="api.go(['/settings'])">Settings</button>
-
+  
   <app-shelf [playlists]="playlists()" (select)="selected.set($event)" />
   @if (selected(); as sel) {
     <app-record [playlists]="playlists()" [start]="indexOf(sel.p.name)" [originEl]="sel.el" [reverse]="reverse()"

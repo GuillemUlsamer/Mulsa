@@ -1,4 +1,4 @@
-import { Injectable, inject, Service, signal } from '@angular/core';
+import { Injectable, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Router } from '@angular/router';
 import { Observable } from 'rxjs';
@@ -33,7 +33,6 @@ export interface Settings {
     music_dir: string;
     share_dir: string;
     listen_port: number;
-    // discogs_token: string;
     credentials_file: string;
     drive_folder: string;
 }
@@ -54,12 +53,83 @@ export interface DiscogsSearchResult {
     is_master?: boolean;
 }
 
+export interface LibraryTrack {
+    path: string;
+    artist: string;
+    title: string;
+    duration: number;
+    album: string;
+    year: string;
+    genre: string;
+    ext: string;
+}
+
+export interface AlbumInfo {
+    found: boolean;
+    id?: number;
+    title: string;
+    artist?: string;
+    series?: string;
+    year?: string;
+    country?: string;
+    label?: string;
+    catno?: string;
+    genres?: string[];
+    styles?: string[];
+    format?: string;
+    total_tracks?: number;
+    discogs_url?: string;
+    has_cover?: boolean;
+    has_back_cover?: boolean;
+}
+
+export interface ArtistAlias {
+    id?: number;
+    name: string;
+}
+
+export interface ArtistInfo {
+    found: boolean;
+    id?: number;
+    name: string;
+    realname?: string;
+    origin?: string;
+    born?: string;
+    died?: string;
+    aliases?: ArtistAlias[];
+    groups?: string[];
+    unified_names?: string[];
+    discogs_url?: string;
+    has_photo?: boolean;
+}
+
+export interface ArtistRecommendation {
+    found: boolean;
+    id?: number;
+    is_master?: boolean;
+    title?: string;
+    artist?: string;
+    year?: string;
+    kind?: string;
+    total_tracks?: number;
+    label?: string;
+    has_cover?: boolean;
+    discogs_url?: string;
+}
+
+export interface AliasSyncStatus {
+    running: boolean;
+    done: number;
+    total: number;
+    current: string;
+    identities: Record<string, string[]>;
+}
+
 @Injectable({ providedIn: 'root' })
 export class Api {
     private http = inject(HttpClient);
     private router = inject(Router);
 
-    // navega tras fundir la pantalla actual (la siguiente entra con su propio fundido, ver Page)
     go(commands: any[], state?: object) {
         const page = document.querySelector('app-page');
         const nav = () => this.router.navigate(commands, state ? { state } : undefined);
@@ -68,10 +138,8 @@ export class Api {
     }
     private base = '/api';
     playlistsCache = signal<Playlist[]>([]);
-    // true: la lista cambio (run, setup...); Playlists la recarga por detras sin vaciarla
     playlistsStale = signal(false);
     running = signal(false);
-    // ficha ya cargada en la pantalla 2, para que el runner abra con los datos listos
     infoCache = new Map<string, PlaylistInfo>();
 
     playlistsQuick(){
@@ -159,7 +227,12 @@ export class Api {
         return this.http.post(`${this.base}/playlists/${encodeURIComponent(name)}/import-release`, { volume, release_id });
     }
     openUrl(url: string) {
-        return this.http.post(`${this.base}/open-url`, { url });
+        const full = !url
+            ? ''
+            : url.startsWith('http://') || url.startsWith('https://')
+                ? url
+                : `https://www.discogs.com${url.startsWith('/') ? '' : '/'}${url}`;
+        return this.http.post('/api/open-url', { url: full });
     }
     openPicker(origin: string, mode?: 'folder') {
         return this.http.post(`${this.base}/picker/open`, mode ? { origin, mode } : { origin });
@@ -176,6 +249,61 @@ export class Api {
     updateTracks(name: string, edits: { volume: string; row: number; marked: boolean }[]) {
         return this.http.patch(`${this.base}/playlists/${encodeURIComponent(name)}/tracks`, { edits });
     }
+    library() {
+        return this.http.get<LibraryTrack[]>(`${this.base}/library`);
+    }
+    playTrack(path: string) {
+        return this.http.post(`${this.base}/library/play`, { path });
+    }
+    albumInfo(name: string, artist = '', playlist = '') {
+        let matchedPlaylist = playlist;
+        if (!matchedPlaylist) {
+            const albLow = name.trim().toLowerCase();
+            for (const p of this.playlistsCache()) {
+                const pLow = p.name.trim().toLowerCase();
+                if (pLow && (albLow === pLow || albLow.startsWith(pLow + ' ') || albLow.startsWith(pLow + ' -') || albLow.startsWith(pLow + ':'))) {
+                    if (p.name.length > matchedPlaylist.length) {
+                        matchedPlaylist = p.name;
+                    }
+                }
+            }
+        }
+        return this.http.get<AlbumInfo>(`${this.base}/library/album`, {
+            params: { name, artist, playlist: matchedPlaylist }
+        });
+    }
+    albumCoverUrl(name: string) {
+        return `${this.base}/library/album/cover?name=${encodeURIComponent(name)}`;
+    }
+    albumBackCoverUrl(name: string) {
+        return `${this.base}/library/album/back-cover?name=${encodeURIComponent(name)}`;
+    }
+    artistInfo(name: string, artistId?: number) {
+        const params: Record<string, string> = { name };
+        if (artistId) params['artist_id'] = String(artistId);
+        return this.http.get<ArtistInfo>(`${this.base}/library/artist`, { params });
+    }
+    artistIdentities() {
+        return this.http.get<Record<string, string[]>>(`${this.base}/library/artist-identities`);
+    }
+    artistPhotoUrl(name: string) {
+        return `${this.base}/library/artist/photo?name=${encodeURIComponent(name)}`;
+    }
+    artistRecommend(name: string, artistId?: number, excludeIds: number[] = []) {
+        const params: Record<string, string> = { name };
+        if (artistId) params['artist_id'] = String(artistId);
+        if (excludeIds.length) params['exclude'] = excludeIds.join(',');
+        return this.http.get<ArtistRecommendation>(`${this.base}/library/artist/recommend`, { params });
+    }
+    artistRecCoverUrl(id: number) {
+        return `${this.base}/library/artist/rec-cover?id=${id}`;
+    }
+    syncArtistIdentities() {
+        return this.http.post<AliasSyncStatus>(`${this.base}/library/artist-identities/sync`, {});
+    }
+    artistIdentitiesSyncStatus() {
+        return this.http.get<AliasSyncStatus>(`${this.base}/library/artist-identities/sync`);
+    }
     events(): Observable<LogEvent> {
         return new Observable(subscriber => {
             const source = new EventSource(`${this.base}/events`);
@@ -183,7 +311,6 @@ export class Api {
                 subscriber.next(JSON.parse(e.data));
             };
             source.onerror = () => {
-                // EventSource reconecta solo (p. ej. tras un reinicio de uvicorn); no cerramos el stream
                 console.warn('events stream reconnecting...');
             };
             return () => source.close();

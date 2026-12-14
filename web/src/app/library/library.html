@@ -1,0 +1,375 @@
+<app-page heading="Library" [divided]="true">
+  @if (activeFilter()) {
+    <button back class="btn" (click)="clearAllFilters()">&lsaquo; All Music</button>
+  } @else {
+    <button back class="btn" (click)="api.go(['/'])">&lsaquo; Playlists</button>
+  }
+
+  <ng-container actions>
+    <button
+      class="btn"
+      (click)="startSyncAllAliases()"
+      [disabled]="aliasSync()?.running"
+      [title]="aliasSync()?.running ? 'Indexing ' + aliasSync()?.current : 'Scan all local artists on Discogs to unify their aliases'"
+    >
+      @if (aliasSync()?.running) {
+        Syncing {{ aliasSync()!.done }}/{{ aliasSync()!.total }}…
+      } @else {
+        Sync aliases
+      }
+    </button>
+    <button class="btn" (click)="load()" [disabled]="loading()">Refresh</button>
+  </ng-container>
+
+  <div class="explorer">
+    <!-- Barra de ruta / filtro activo + buscador -->
+    <div class="nav-bar">
+      <div class="breadcrumbs">
+        <button type="button" class="crumb root" (click)="clearAllFilters()">All Music</button>
+        @if (activeFilter(); as f) {
+          <span class="sep">&rsaquo;</span>
+          <button type="button" class="crumb active" (click)="activeFilter.set(null)" title="Remove filter">
+            {{ f.type === 'artist' ? 'Artist' : f.type === 'album' ? 'Album' : f.type === 'series' ? 'Series' : 'Genre' }}: {{ f.value }} &times;
+          </button>
+        }
+      </div>
+
+      <div class="search-box">
+        <input
+          type="text"
+          [value]="query()"
+          (input)="query.set($any($event.target).value)"
+          placeholder="Search by name or artist"
+        />
+        @if (query()) {
+          <button class="clear" type="button" (click)="query.set('')">&times;</button>
+        }
+      </div>
+    </div>
+
+    <!-- Ficha compacta de álbum cuando se filtra por Album -->
+    @if (activeFilter(); as f) {
+      @if (f.type === 'album') {
+        <div class="album-hero">
+          <app-cd-case
+            [title]="f.value"
+            [coverUrl]="albumData()?.has_cover ? api.albumCoverUrl(f.value) : null"
+            [backCoverUrl]="albumData()?.has_back_cover ? api.albumBackCoverUrl(f.value) : null"
+            [loading]="albumLoading()"
+            [tracks]="albumTracks()"
+          />
+
+          <div class="album-meta">
+            <div class="am-left">
+              <h2 class="am-title">{{ albumData()?.title || f.value }}</h2>
+
+              @if (albumData()?.artist; as art) {
+                <button type="button" class="am-artist" (click)="toggleFilter('artist', art, $event)" title="Filter by artist">
+                  {{ art }}
+                </button>
+              }
+
+              @if (albumLoading()) {
+                <div class="am-loading">Fetching release info from Discogs…</div>
+              } @else if (albumData(); as d) {
+                <div class="am-stack">
+                  @if (d.series || d.year || d.country || d.label) {
+                    <div class="am-col">
+                      @if (d.series) {
+                        <div class="am-kv">
+                          <span class="k">Series:</span>
+                          <button type="button" class="am-series-link" (click)="toggleFilter('series', d.series!, $event)" title="Filter by series">
+                            {{ d.series }}
+                          </button>
+                        </div>
+                      }
+                      @if (d.year) {
+                        <div class="am-kv"><span class="k">Year:</span><span class="v">{{ d.year }}</span></div>
+                      }
+                      @if (d.country) {
+                        <div class="am-kv"><span class="k">Country:</span><span class="v">{{ d.country }}</span></div>
+                      }
+                      @if (d.label) {
+                        <div class="am-kv"><span class="k">Label:</span><span class="v">{{ d.label }}</span></div>
+                      }
+                    </div>
+                  }
+                  @if (d.catno || d.format || d.styles?.length) {
+                    <div class="am-col">
+                      @if (d.catno) {
+                        <div class="am-kv"><span class="k">Cat. no.:</span><span class="v">{{ d.catno }}</span></div>
+                      }
+                      @if (d.format) {
+                        <div class="am-kv"><span class="k">Format:</span><span class="v">{{ d.format }}</span></div>
+                      }
+                      @if (d.styles?.length) {
+                        <div class="am-kv"><span class="k">Style:</span><span class="v">{{ d.styles!.join(', ') }}</span></div>
+                      }
+                    </div>
+                  }
+                </div>
+              }
+            </div>
+
+            <div class="am-right">
+              @if (albumData()?.discogs_url; as url) {
+                <button type="button" class="am-discogs-btn" (click)="api.openUrl(url).subscribe()">Discogs &nearr;</button>
+              }
+
+              <div class="am-local">
+                <span class="k">Local:</span>
+                <span class="v">
+                  {{ albumTracks().length }}@if (albumData()?.total_tracks) { / {{ albumData()!.total_tracks }}} tracks
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      }
+
+      <!-- Ficha compacta de artista en 3 secciones ajustadas al contenido -->
+      @if (f.type === 'artist') {
+        <div class="artist-hero">
+          <div class="art-third art-bio-third">
+            <div class="artist-photo-box">
+              @if (artistData()?.has_photo && !artistPhotoFailed()) {
+                <img [src]="api.artistPhotoUrl(f.value)" [alt]="f.value" (error)="artistPhotoFailed.set(true)" />
+              } @else {
+                <div class="no-photo">{{ artistInitials(f.value) }}</div>
+              }
+            </div>
+
+            <div class="art-bio-info">
+              <div class="art-head">
+                <h2 class="am-title">{{ artistData()?.name || f.value }}</h2>
+                @if (artistData()?.realname; as real) {
+                  <span class="art-realname">({{ real }})</span>
+                }
+              </div>
+
+              @if (artistLoading()) {
+                <div class="am-loading">Fetching artist info from Discogs…</div>
+              } @else if (artistData(); as ad) {
+                <div class="art-tags">
+                  @if (ad.origin) {
+                    <div class="am-kv"><span class="k">Origin:</span><span class="v">{{ ad.origin }}</span></div>
+                  }
+                  @if (ad.born) {
+                    <div class="am-kv"><span class="k">Born:</span><span class="v">{{ ad.born }}</span></div>
+                  }
+                  @if (ad.died) {
+                    <div class="am-kv"><span class="k">Died:</span><span class="v">{{ ad.died }}</span></div>
+                  }
+                  @if (ad.aliases?.length) {
+                    <div class="am-kv art-aliases-row">
+                      <span class="k">Aliases:</span>
+                      <span class="art-alias-list">
+                        @for (alias of ad.aliases!; track alias.id || alias.name; let last = $last) {
+                          <button
+                            type="button"
+                            class="art-alias-link"
+                            [class.in-library]="hasLocalArtist(alias.name)"
+                            (click)="selectAlias(alias, $event)"
+                            [title]="hasLocalArtist(alias.name) ? 'Filter by alias (tracks in library)' : 'Filter by alias'"
+                          >{{ alias.name }}</button>@if (!last) {<span>, </span>}
+                        }
+                      </span>
+                    </div>
+                  }
+                  @if (ad.groups?.length) {
+                    <div class="am-kv"><span class="k">Groups:</span><span class="v">{{ ad.groups!.join(', ') }}</span></div>
+                  }
+                </div>
+              }
+            </div>
+          </div>
+
+          <div class="art-third art-discover-third">
+            <div class="art-discover-controls">
+              <button
+                type="button"
+                class="art-discover-btn"
+                (click)="discoverArtistMusic(f.value)"
+                [disabled]="artistRecLoading()"
+                title="Pick a random solo release by this artist on Discogs"
+              >
+                @if (artistRecLoading()) {
+                  Picking random…
+                } @else if (artistRec()) {
+                  Another random release
+                } @else {
+                  Discover random release
+                }
+              </button>
+              @if (artistRecEmpty()) {
+                <span class="art-rec-empty">No more solo releases found.</span>
+              }
+            </div>
+
+            @if (artistRec(); as rec) {
+              <div
+                class="art-rec-showcase"
+                [class.clickable]="!!rec.discogs_url"
+                (click)="rec.discogs_url && api.openUrl(rec.discogs_url).subscribe()"
+                [title]="rec.discogs_url ? 'Open release on Discogs' : ''"
+              >
+                <div class="rec-cover-wrap">
+                  @if (rec.has_cover && rec.id) {
+                    <img [src]="api.artistRecCoverUrl(rec.id)" [alt]="rec.title || ''" />
+                  } @else {
+                    <div class="rec-no-cover">No cover</div>
+                  }
+                </div>
+
+                <div class="rec-caption">
+                  <div class="rec-title" [title]="rec.title || ''">{{ rec.title || 'Untitled release' }}</div>
+                  <div class="rec-details">
+                    @if (rec.total_tracks) {
+                      <span>{{ rec.total_tracks }} {{ rec.total_tracks === 1 ? 'track' : 'tracks' }}</span>
+                    }
+                    @if (rec.kind) {
+                      <span class="rec-kind">{{ rec.kind }}</span>
+                    }
+                    @if (rec.year) {
+                      <span>{{ rec.year }}</span>
+                    }
+                  </div>
+                </div>
+              </div>
+            }
+          </div>
+
+          <div class="art-third art-actions-third">
+            <div class="art-top-right">
+              @if (artistData()?.discogs_url; as url) {
+                <button type="button" class="am-discogs-btn" (click)="api.openUrl(url).subscribe()">Discogs &nearr;</button>
+              }
+            </div>
+
+            <div class="art-local-row">
+              @if ((artistData()?.unified_names?.length || 0) > 1) {
+                <button
+                  type="button"
+                  class="art-unify-btn"
+                  [class.is-active]="unifyAliases()"
+                  (click)="unifyAliases.set(!unifyAliases())"
+                  title="Toggle between all aliases of this artist and only the selected alias"
+                >
+                  {{ unifyAliases() ? 'All aliases' : 'Only ' + f.value }}
+                </button>
+              }
+              <div class="am-local">
+                <span class="k">Local:</span>
+                <span class="v">{{ artistTracks().length }} tracks</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      }
+    }
+
+    <!-- Tabla densa tipo Windows Explorer -->
+    <div class="grid-box">
+      <div class="row head">
+        <button type="button" class="col" (click)="sort('name')">
+          <span>Name</span>
+          @if (sortBy() === 'name') { <span class="arrow">{{ sortDir() === 1 ? '▲' : '▼' }}</span> }
+        </button>
+        <button type="button" class="col num" (click)="sort('duration')">
+          <span>Duration</span>
+          @if (sortBy() === 'duration') { <span class="arrow">{{ sortDir() === 1 ? '▲' : '▼' }}</span> }
+        </button>
+        <button type="button" class="col" (click)="sort('album')">
+          <span>Album</span>
+          @if (sortBy() === 'album') { <span class="arrow">{{ sortDir() === 1 ? '▲' : '▼' }}</span> }
+        </button>
+        <button type="button" class="col num" (click)="sort('year')">
+          <span>Year</span>
+          @if (sortBy() === 'year') { <span class="arrow">{{ sortDir() === 1 ? '▲' : '▼' }}</span> }
+        </button>
+        <button type="button" class="col" (click)="sort('genre')">
+          <span>Genre</span>
+          @if (sortBy() === 'genre') { <span class="arrow">{{ sortDir() === 1 ? '▲' : '▼' }}</span> }
+        </button>
+      </div>
+
+      <div class="body">
+        @if (loading() && tracks().length === 0) {
+          <div class="empty">Scanning music folder…</div>
+        } @else if (filtered().length === 0) {
+          <div class="empty">
+            This folder is empty.
+            @if (hasFilters()) {
+              <button type="button" class="link-reset" (click)="clearAllFilters()">Clear filters</button>
+            }
+          </div>
+        } @else {
+          @for (t of filtered(); track t.path) {
+            <div
+              class="row item"
+              [class.selected]="selectedPath() === t.path"
+              [class.playing]="playingPath() === t.path"
+              (click)="play(t)"
+              [title]="t.path"
+            >
+              <span class="cell name">
+                @if (t.artist) {
+                  <button
+                    type="button"
+                    class="filter-link artist-part"
+                    [class.is-filtered]="activeFilter()?.type === 'artist' && activeArtistNameSet().has(t.artist.trim().toLowerCase())"
+                    (click)="toggleFilter('artist', t.artist, $event)"
+                    title="Filter by artist"
+                  >@for (p of highlightParts(t.artist); track $index) {@if (p.match) {<mark class="hl">{{ p.text }}</mark>} @else {{{ p.text }}}}</button>
+                  <span class="dash"> - </span>
+                }
+                <span class="txt">@for (p of highlightParts(t.title); track $index) {@if (p.match) {<mark class="hl">{{ p.text }}</mark>} @else {{{ p.text }}}}</span>
+              </span>
+
+              <span class="cell num muted">{{ formatDuration(t.duration) }}</span>
+
+              <span class="cell">
+                @if (t.album) {
+                  <button
+                    type="button"
+                    class="filter-link"
+                    [class.is-filtered]="activeFilter()?.type === 'album' && activeFilter()?.value === t.album"
+                    (click)="toggleFilter('album', t.album, $event)"
+                    title="Filter by album"
+                  >{{ t.album }}</button>
+                } @else {
+                  <span class="muted">—</span>
+                }
+              </span>
+
+              <span class="cell num muted">{{ t.year || '' }}</span>
+
+              <span class="cell">
+                @if (t.genre) {
+                  <button
+                    type="button"
+                    class="filter-link"
+                    [class.is-filtered]="activeFilter()?.type === 'genre' && activeFilter()?.value === t.genre"
+                    (click)="toggleFilter('genre', t.genre, $event)"
+                    title="Filter by genre"
+                  >{{ t.genre }}</button>
+                }
+              </span>
+            </div>
+          }
+        }
+      </div>
+    </div>
+
+    <!-- Barra de estado inferior -->
+    <div class="status-bar">
+      <span>{{ filtered().length }} items</span>
+      <span class="pipe">|</span>
+      <span>Total duration: {{ totalDuration() }}</span>
+      @if (hasFilters()) {
+        <span class="pipe">|</span>
+        <button type="button" class="link-reset" (click)="clearAllFilters()">Reset view</button>
+      }
+    </div>
+  </div>
+</app-page>
