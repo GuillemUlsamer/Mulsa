@@ -1,10 +1,16 @@
 <app-page [heading]="name()" [divided]="true">
   <button back class="btn" (click)="back()">&lsaquo; Playlists</button>
+  @if (runState() === 'running') {
+    <span actions class="run-pill">
+      <span class="pill-spin" aria-hidden="true"></span>
+      <span>Downloading · {{ processed() }} / {{ pending() }}</span>
+    </span>
+  }
   @if (runState() !== 'running' && isGoogle()) {
     <button actions class="btn" (click)="api.go(['/setup', name()])">Setup</button>
   }
   @if (runState() !== 'running') {
-    <button actions class="btn" (click)="remove()">Delete</button>
+    <button actions class="btn btn-del" (click)="remove()">Delete</button>
   }
 
   @if (confirmDelete()) {
@@ -37,9 +43,27 @@
     <div class="booklet" #booklet>
       @if (activeVolume(); as v) {
         <div class="vol-head">
-          <span class="vol-title">{{ v.album || v.title }}</span>
-          <span class="vol-meta">{{ v.tracks.length }} tracks · {{ markedIn(v.tracks) }} marked</span>
+          <span class="vol-title" [title]="v.album || v.title">{{ v.album || v.title }}</span>
+          <div class="vol-right">
+            @if (isGoogle()) {
+              <span class="sheet-badge">
+                <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M4.5 12.5h7.2a2.8 2.8 0 0 0 .4-5.6 4 4 0 0 0-7.7-1A2.7 2.7 0 0 0 4.5 12.5z" />
+                </svg>
+                <span>Google Sheet</span>
+              </span>
+            }
+            <span class="vol-meta">{{ v.tracks.length }} tracks · {{ markedIn(v.tracks) }} marked</span>
+          </div>
         </div>
+
+        <div class="tracks-head">
+          <span class="th-c">#</span>
+          <span class="th-t">{{ runState() !== 'running' ? 'Track (click cell to edit)' : 'Track' }}</span>
+          <span class="th-c">Mark</span>
+          <span class="th-c">File</span>
+        </div>
+
         <div class="tracks">
           @for (t of v.tracks; track t.row) {
             <div class="track"
@@ -48,6 +72,15 @@
                  (click)="toggleTrack(v.title, t)">
               <span class="n">{{ t.n }}</span>
               <span class="t">{{ t.artist }} – {{ t.title }}</span>
+              <span class="chk-wrap">
+                <span class="chk" [class.checked]="t.marked">
+                  @if (t.marked) {
+                    <svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M3 8.5l3.2 3.2L13 4.5" />
+                    </svg>
+                  }
+                </span>
+              </span>
               <span class="mark" [class]="mark(v.title, t)">
                 @switch (mark(v.title, t)) {
                   @case ('done') { <svg viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7" /></svg> }
@@ -76,41 +109,58 @@
     <!-- lado del disco -->
     <div class="col-right" [class.running]="runState() === 'running'" [class.finished]="runState() === 'finished'">
       @if (runState() === 'idle') {
-        <div class="idle">
-          <div class="tray" #tray>
-            <div class="ring"></div>
-            <div class="notch l"></div><div class="notch r"></div>
-            <div class="clip t"></div><div class="clip b"></div>
-            <div class="disc"><img [src]="cover()" alt="" /><div class="rainbow"></div><div class="hub"></div></div>
-          </div>
-          <div class="info">
-            <div class="p-name">{{ name() }}</div>
-            <div class="p-sub">{{ playlist()?.year }} · {{ volumes().length === 1 ? '1 volume' : volumes().length + ' volumes' }}</div>
-            <div class="p-stats">
-              <div class="p-row"><span class="p-label">Marked songs</span><span class="p-val">{{ info()?.marked ?? '–' }}</span></div>
-              <div class="p-row"><span class="p-label">Downloaded</span><span class="p-val">{{ info() ? info()!.downloaded + ' / ' + info()!.marked : '–' }}</span></div>
-              <div class="p-bar"><div [style.width.%]="info()?.marked ? (info()!.downloaded / info()!.marked) * 100 : 0"></div></div>
+        <div class="idle blue-halftone">
+          <div class="idle-stack">
+            <div class="tray" #tray>
+              <div class="ring"></div>
+              <div class="notch l"></div><div class="notch r"></div>
+              <div class="clip t"></div><div class="clip b"></div>
+              <div class="disc"><img [src]="cover()" alt="" /><div class="rainbow"></div><div class="hub"></div></div>
             </div>
-            <div class="p-opts">
-              <div class="p-opt">
-                <span class="p-label">Format</span>
-                <div class="seg">
-                  <button type="button" class="seg-btn" [class.active]="format() === 'mp3'" (click)="format.set('mp3')">MP3</button>
-                  <button type="button" class="seg-btn" [class.active]="format() === 'flac'" (click)="format.set('flac')">FLAC</button>
+            <div class="info">
+              <div class="info-top">
+                <div class="info-title-col">
+                  <div class="p-name">{{ name() }}</div>
+                  <div class="p-sub">{{ playlist()?.year }} · {{ volumes().length === 1 ? '1 volume' : volumes().length + ' volumes' }}</div>
+                </div>
+                <div class="info-stats-col">
+                  <div class="p-stat">
+                    <span class="p-label">Marked songs</span>
+                    <span class="p-val">{{ info()?.marked ?? '–' }}</span>
+                  </div>
+                  <div class="p-stat">
+                    <span class="p-label">Downloaded</span>
+                    <span class="p-val">{{ info() ? info()!.downloaded + ' / ' + info()!.marked : '–' }}</span>
+                  </div>
                 </div>
               </div>
-              <div class="p-opt">
-                <span class="p-label">Quality</span>
-                <div class="seg">
-                  <button type="button" class="seg-btn" [class.active]="quality() === 'normal'" (click)="quality.set('normal')">Normal</button>
-                  <button type="button" class="seg-btn" [class.active]="quality() === 'high'" (click)="quality.set('high')">High</button>
+              <div class="p-bar"><div [style.width.%]="info()?.marked ? (info()!.downloaded / info()!.marked) * 100 : 0"></div></div>
+              <div class="p-opts">
+                <div class="p-opt">
+                  <span class="p-label">Format</span>
+                  <div class="seg">
+                    <button type="button" class="seg-btn" [class.active]="format() === 'mp3'" (click)="format.set('mp3')">MP3</button>
+                    <button type="button" class="seg-btn" [class.active]="format() === 'flac'" (click)="format.set('flac')">FLAC</button>
+                  </div>
+                </div>
+                <div class="p-opt">
+                  <span class="p-label">Quality</span>
+                  <div class="seg">
+                    <button type="button" class="seg-btn" [class.active]="quality() === 'normal'" (click)="quality.set('normal')">Normal</button>
+                    <button type="button" class="seg-btn" [class.active]="quality() === 'high'" (click)="quality.set('high')">High</button>
+                  </div>
                 </div>
               </div>
               @if (quality() === 'high') {
                 <p class="p-warn">High quality prioritizes the best available source and will use more disk space.</p>
               }
+              <div class="p-actions">
+                <button class="btn btn-primary btn-run" (click)="run()">
+                  <svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor" aria-hidden="true"><polygon points="4,2 14,8 4,14" /></svg>
+                  <span>Run</span>
+                </button>
+              </div>
             </div>
-            <div class="p-actions"><button class="btn btn-primary" (click)="run()">Run</button></div>
           </div>
         </div>
       } @else {
